@@ -38,6 +38,12 @@
     { left: 464, top: 436, right: 738, bottom: 532 },
     { left: 759, top: 190, right: 1092, bottom: 493 }
   ];
+  const LEVEL_TWO_OBSTACLES = [
+    { left: 625, top: 394, right: 675, bottom: 423 },
+    { left: 790, top: 535, right: 830, bottom: 584 },
+    { left: 842, top: 548, right: 875, bottom: 590 }
+  ];
+  const LEVEL_TWO_ENVIRONMENT_OBSTACLES = ENVIRONMENT_OBSTACLES.concat(LEVEL_TWO_OBSTACLES);
   const MOVABLE_OBJECTS = [
     { x: 520, y: 570, halfSize: 13, velocityX: 0, velocityY: 0, rotation: -.08, tint: "#9b7856" },
     { x: 900, y: 570, halfSize: 13, velocityX: 0, velocityY: 0, rotation: .12, tint: "#b08a5f" }
@@ -47,6 +53,11 @@
   const SENTRIES = [
     { x: 350, minX: 160, maxX: 390, speed: 54, direction: 1, y: PLAYER_GROUND_Y, range: 135, detecting: false, phase: 0 },
     { x: 760, minX: 680, maxX: 900, speed: 58, direction: 1, y: PLAYER_GROUND_Y, range: 125, detecting: false, phase: 2 }
+  ];
+  const LEVEL_TWO_SENTRIES = [
+    { x: 350, minX: 160, maxX: 390, speed: 54, direction: 1, y: PLAYER_GROUND_Y, range: 135, detecting: false, phase: 0 },
+    { x: 745, minX: 660, maxX: 765, speed: 58, direction: -1, y: PLAYER_GROUND_Y, range: 145, detecting: false, phase: 2 },
+    { x: 110, minX: 85, maxX: 135, speed: 51, direction: 1, y: PLAYER_GROUND_Y, range: 150, detecting: false, phase: 1.4 }
   ];
   const HEARTH_SOURCE = { x: 930, y: 340 };
   const CINDER_RECEIVER = { x: 305, y: 250 };
@@ -88,6 +99,38 @@
   ];
   const LEVEL_ONE_SENTRIES = SENTRIES.slice(0, 1);
   const LEVEL_ONE_ROUTES = CORRIDOR_ROUTES.filter((route) => route.safe);
+  const LEVEL_TWO_ROUTES = [
+    LEVEL_ONE_ROUTES[0],
+    {
+      safe: true,
+      label: "SLAG WALK",
+      labelX: 906,
+      labelY: 592,
+      points: [
+        { x: 165, y: 605 },
+        { x: 340, y: 605 },
+        { x: 500, y: 605 },
+        { x: 640, y: 605 },
+        { x: 760, y: 605 },
+        { x: 880, y: 605 },
+        { x: 1095, y: 605 }
+      ]
+    },
+    ...CORRIDOR_ROUTES.slice(1),
+    {
+      safe: false,
+      label: "ANVIL DROP",
+      labelX: 615,
+      labelY: 503,
+      points: [{ x: 570, y: 450 }, { x: 612, y: 495 }, { x: 655, y: 548 }, { x: 718, y: 610 }]
+    }
+  ];
+  const SENTRY_STARTS = [...SENTRIES, ...LEVEL_TWO_SENTRIES].map((sentry) => ({
+    sentry,
+    x: sentry.x,
+    direction: sentry.direction,
+    phase: sentry.phase
+  }));
   const DRAFT_CONFIGS = {
     anvil: [
       { name: "LOWER IRON RUN", x: 330, y: 575, radiusX: 112, radiusY: 25, angle: -.04, direction: 1, phaseOffset: 0 },
@@ -221,7 +264,7 @@
       label: "02 / THE ANVIL CHAMBER",
       title: "The Anvil Chamber",
       depth: "DEPTH 05",
-      description: "Align four prism nodes in sequence to reveal the safe corridor; heed each draft warning."
+      description: "Align four nodes, read the branching routes, and time your way past three sentries and the charcoal drafts."
     },
     cinder: {
       label: "03 / THE CINDER VAULT",
@@ -233,9 +276,29 @@
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const unitPhase = (value) => ((value % 1) + 1) % 1;
-  const activeSentries = () => selectedLevel === "bellows" ? LEVEL_ONE_SENTRIES : SENTRIES;
-  const activeCorridorRoutes = () => selectedLevel === "bellows" ? LEVEL_ONE_ROUTES : CORRIDOR_ROUTES;
+  const activeSentries = () => selectedLevel === "bellows"
+    ? LEVEL_ONE_SENTRIES
+    : selectedLevel === "anvil"
+      ? LEVEL_TWO_SENTRIES
+      : SENTRIES;
+  const activeCorridorRoutes = () => selectedLevel === "bellows"
+    ? LEVEL_ONE_ROUTES
+    : selectedLevel === "anvil"
+      ? LEVEL_TWO_ROUTES
+      : CORRIDOR_ROUTES;
   const activePrisms = () => selectedLevel === "anvil" ? PRISMS : PRISMS.slice(0, 2);
+  const activeEnvironmentObstacles = () => selectedLevel === "anvil"
+    ? LEVEL_TWO_ENVIRONMENT_OBSTACLES
+    : ENVIRONMENT_OBSTACLES;
+
+  function resetSentries() {
+    for (const start of SENTRY_STARTS) {
+      start.sentry.x = start.x;
+      start.sentry.direction = start.direction;
+      start.sentry.phase = start.phase;
+      start.sentry.detecting = false;
+    }
+  }
 
   function resetDraftHazards() {
     draftHazards = (DRAFT_CONFIGS[selectedLevel] || []).map((config) => ({
@@ -606,6 +669,51 @@
     context.fillRect(552, 539, 105, 8);
   }
 
+  function drawLevelTwoObstacles() {
+    if (selectedLevel !== "anvil") return;
+    for (let index = 0; index < LEVEL_TWO_OBSTACLES.length; index++) {
+      const obstacle = LEVEL_TWO_OBSTACLES[index];
+      const width = obstacle.right - obstacle.left;
+      const height = obstacle.bottom - obstacle.top;
+      const metal = context.createLinearGradient(0, obstacle.top, 0, obstacle.bottom);
+      metal.addColorStop(0, "#65635d");
+      metal.addColorStop(.14, "#393b38");
+      metal.addColorStop(1, "#1c211f");
+
+      context.fillStyle = "rgba(0, 0, 0, .38)";
+      context.beginPath();
+      context.ellipse(
+        (obstacle.left + obstacle.right) / 2,
+        obstacle.bottom + 5,
+        width * .68,
+        7,
+        0,
+        0,
+        Math.PI * 2
+      );
+      context.fill();
+      context.fillStyle = metal;
+      context.fillRect(obstacle.left, obstacle.top, width, height);
+      context.fillStyle = "rgba(196, 159, 107, .52)";
+      context.fillRect(obstacle.left, obstacle.top, width, 3);
+      context.strokeStyle = "rgba(13, 16, 15, .9)";
+      context.lineWidth = 2;
+      context.strokeRect(obstacle.left + 1, obstacle.top + 1, width - 2, height - 2);
+
+      const bandY = obstacle.top + height * (index === 0 ? .62 : .46);
+      context.fillStyle = "rgba(12, 15, 14, .58)";
+      context.fillRect(obstacle.left + 4, bandY, width - 8, 4);
+      context.fillStyle = "rgba(188, 126, 78, .44)";
+      context.fillRect(obstacle.left + 5, bandY + 1, width - 10, 1);
+      for (const boltX of [obstacle.left + 6, obstacle.right - 6]) {
+        context.fillStyle = index === 1 ? "#d17a4c" : "#b79768";
+        context.beginPath();
+        context.arc(boltX, obstacle.top + 8, 1.8, 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+  }
+
   function drawDraftHazards(time) {
     for (const hazard of draftHazards) {
       const active = hazard.phase === "active";
@@ -932,7 +1040,7 @@
 
   function collisionAt(x, y) {
     if (x < PLAYER_MIN_X || x > PLAYER_MAX_X || y < PLAYER_MIN_Y || y > PLAYER_MAX_Y) return "wall";
-    if (ENVIRONMENT_OBSTACLES.some((rect) => circleIntersectsRect(x, y, PLAYER_RADIUS, rect))) return "environment";
+    if (activeEnvironmentObstacles().some((rect) => circleIntersectsRect(x, y, PLAYER_RADIUS, rect))) return "environment";
     if (MOVABLE_OBJECTS.some((object) => circleIntersectsRect(x, y, PLAYER_RADIUS, movableObjectRect(object)))) return "object";
     if (overlapsSentry(x, y)) return "sentry";
     return null;
@@ -944,7 +1052,7 @@
         x + halfSize > MOVABLE_OBJECT_BOUNDS.right ||
         y - halfSize < MOVABLE_OBJECT_BOUNDS.top ||
         y + halfSize > MOVABLE_OBJECT_BOUNDS.bottom) return false;
-    if (ENVIRONMENT_OBSTACLES.some((rect) =>
+    if (activeEnvironmentObstacles().some((rect) =>
       x + halfSize > rect.left && x - halfSize < rect.right &&
       y + halfSize > rect.top && y - halfSize < rect.bottom
     )) return false;
@@ -1018,8 +1126,7 @@
     }
   }
 
-  function isSafeRouteWatched() {
-    const route = activeCorridorRoutes().find((candidate) => candidate.safe);
+  function isRouteWatched(route) {
     for (let segment = 1; segment < route.points.length; segment++) {
       const start = route.points[segment - 1];
       const end = route.points[segment];
@@ -1034,6 +1141,11 @@
     return false;
   }
 
+  function isSafeRouteWatched() {
+    const safeRoutes = activeCorridorRoutes().filter((route) => route.safe);
+    return safeRoutes.length > 0 && safeRoutes.every(isRouteWatched);
+  }
+
   function updateSentryState() {
     playerDetected = false;
     for (const sentry of activeSentries()) {
@@ -1045,12 +1157,15 @@
     const patrolMessage = activeSentries().length === 1
       ? "SENTRY ON PATROL · AVOID RED CONE"
       : "PATROLS ACTIVE · AVOID RED CONES";
+    const watchedRouteMessage = activeCorridorRoutes().filter((route) => route.safe).length > 1
+      ? "SENTRIES COVER ALL SAFE PATHS"
+      : "SENTRY WATCHING SAFE PASSAGE";
     const message = playerDetected
       ? "DETECTED · LEAVE THE RED CONE"
       : sentryBlocked
         ? "SENTRY BLOCKING YOUR WAY"
         : safeRouteCompromised
-          ? "SENTRY WATCHING SAFE PASSAGE"
+          ? watchedRouteMessage
           : patrolMessage;
     if (message !== lastSentryStatus) {
       lastSentryStatus = message;
@@ -1583,8 +1698,8 @@
     if (!corridorsRevealed) return;
 
     for (const route of activeCorridorRoutes()) {
-      const safeAndClear = route.safe && safeRouteKnown && !safeRouteCompromised;
-      const watchedSafeRoute = route.safe && safeRouteCompromised;
+      const watchedSafeRoute = route.safe && safeRouteKnown && isRouteWatched(route);
+      const safeAndClear = route.safe && safeRouteKnown && !watchedSafeRoute;
       context.save();
       context.lineCap = "round";
       context.lineJoin = "round";
@@ -1638,7 +1753,8 @@
       const end = route.points[route.points.length - 1];
       context.save();
       context.translate(end.x, end.y);
-      if (route.safe && safeRouteKnown && !safeRouteCompromised) {
+      const watchedSafeRoute = route.safe && safeRouteKnown && isRouteWatched(route);
+      if (route.safe && safeRouteKnown && !watchedSafeRoute) {
         context.strokeStyle = "#f4c578";
         context.lineWidth = 2;
         context.beginPath();
@@ -1648,10 +1764,10 @@
         context.lineTo(5, -4);
         context.stroke();
       } else {
-        context.strokeStyle = route.safe && !safeRouteCompromised ? "rgba(181, 139, 86, .4)" : "rgba(218, 91, 77, .74)";
+        context.strokeStyle = route.safe && !watchedSafeRoute ? "rgba(181, 139, 86, .4)" : "rgba(218, 91, 77, .74)";
         context.lineWidth = 2;
         context.beginPath();
-        if (route.safe && !safeRouteCompromised) {
+        if (route.safe && !watchedSafeRoute) {
           context.arc(0, 0, 7, 0, Math.PI * 2);
         } else {
           context.moveTo(-4, -4);
@@ -2079,6 +2195,7 @@
     drawBellows(time);
     drawAnvil();
     if (!gameScreen.hidden) {
+      drawLevelTwoObstacles();
       drawDraftHazards(time);
       drawCorridorRoutes(time);
       drawSentries();
@@ -2110,6 +2227,7 @@
   function startGame() {
     const level = levels[selectedLevel];
     clearPlayerInput();
+    resetSentries();
     levelFailed = false;
     failureOverlay.hidden = true;
     resetDraftHazards();

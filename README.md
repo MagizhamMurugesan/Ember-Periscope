@@ -10,7 +10,7 @@ Open `index.html` in a modern browser. No build step or dependencies are require
 
 - Choose one of the three descent entries, then select **Play**.
 - Level 1 is a single-screen bellows-room introduction with the two-prism periscope, one safe passage, static forge obstacles, and one sentry patrol. It has no active charcoal-draft hazards.
-- Level 2 extends the periscope into a four-node prism chain. Align each independent node in sequence to route the beam into the receiver and reveal the safe corridor; select nodes with **1-4**, **Q/E**, or direct mouse interaction.
+- Level 2 is a distinct, denser forge layout with three patrols, added slag-and-press obstacles, two safe corridors, and four dangerous branches. Its four-node prism chain must be aligned in sequence to reveal the routes; select nodes with **1-4**, **Q/E**, or direct mouse interaction.
 - Advanced levels 2 and 3 add animated dying charcoal drafts. Their danger zones pulse a countdown before each current activates; touching an active current ends the run, with options to retry or return to the menu.
 - Follow the five-step Level 1 field guide: rotate the prisms, align the beam, verify the passage, evade the sentry, then enter the marked exit while the route is clear.
 - Open **Controls** for the in-game keyboard and mouse controls.
