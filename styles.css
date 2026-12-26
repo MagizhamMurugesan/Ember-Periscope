@@ -186,12 +186,36 @@ button { font: inherit; }
 
 .game-screen { position: absolute; z-index: 2; inset: 0; pointer-events: none; }
 .game-screen > * { pointer-events: auto; }
-.scene-heading, .heat-panel, .scene-footer, .game-actions { position: absolute; }
+.scene-heading, .heat-panel, .scene-footer, .game-actions, .tutorial-panel { position: absolute; }
 .scene-heading { top: 7.1%; left: 5.2%; pointer-events: none; }
 .eyebrow { color: #c8a47f; font-size: clamp(7px, .7vw, 9px); letter-spacing: .16em; }
 .scene-heading .eyebrow span { color: #dc8146; padding: 0 4px; }
 .scene-heading h2 { margin: 13px 0 5px; color: #eee6d9; font: 500 clamp(22px, 3vw, 42px)/1.1 "Playfair Display", Georgia, serif; letter-spacing: -.025em; text-shadow: 0 2px 18px rgba(0,0,0,.4); }
 .scene-heading p { margin: 0; color: #c1b6a5; font-size: clamp(10px, 1vw, 13px); letter-spacing: .015em; }
+
+.tutorial-panel {
+  top: 27%;
+  left: 5.2%;
+  z-index: 3;
+  width: clamp(170px, 21%, 250px);
+  padding: 10px 12px;
+  color: #e8dfd1;
+  background: rgba(15, 17, 16, .86);
+  border: 1px solid rgba(211, 183, 142, .25);
+  box-shadow: 0 7px 24px rgba(0,0,0,.28);
+  backdrop-filter: blur(7px);
+}
+.tutorial-panel[hidden] { display: none; }
+.tutorial-panel-heading { display: flex; justify-content: space-between; gap: 8px; color: #d0935f; font: 6px var(--mono); letter-spacing: .1em; }
+.tutorial-panel-heading span:last-child { color: #a9a092; white-space: nowrap; }
+.tutorial-panel h3 { margin: 8px 0 4px; color: #f0dfc8; font: 500 15px/1.15 "Playfair Display", Georgia, serif; }
+.tutorial-panel p { min-height: 31px; margin: 0; color: #c1b6a5; font-size: 9px; line-height: 1.45; }
+.tutorial-progress { height: 3px; margin-top: 9px; overflow: hidden; background: rgba(220, 211, 192, .14); }
+.tutorial-progress span { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #a94e31, #f3c37c); transition: width .25s ease; }
+.tutorial-next { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 9px; padding: 6px 8px; color: #e6c398; font: 6px var(--mono); letter-spacing: .1em; background: rgba(91, 56, 32, .35); border: 1px solid rgba(223, 150, 94, .36); cursor: pointer; }
+.tutorial-next:disabled { color: #82786b; background: rgba(27, 29, 27, .7); border-color: rgba(211, 183, 142, .12); cursor: default; }
+.tutorial-next:not(:disabled):hover { border-color: #db925d; background: rgba(91, 56, 32, .6); }
+.tutorial-panel.is-complete { border-color: rgba(229, 179, 105, .58); }
 
 .heat-panel {
   top: 7.2%;
@@ -320,6 +344,11 @@ button { font: inherit; }
   .menu-version { right: 5%; bottom: 2%; font-size: 5px; }
   .scene-heading { top: 6%; left: 5%; }
   .scene-heading h2 { margin-top: 8px; }
+  .tutorial-panel { top: 24%; left: 4%; width: 42%; padding: 7px; }
+  .tutorial-panel-heading { font-size: 5px; }
+  .tutorial-panel h3 { margin-top: 6px; font-size: 12px; }
+  .tutorial-panel p { min-height: 28px; font-size: 8px; }
+  .tutorial-next { margin-top: 6px; padding: 5px 6px; font-size: 5px; }
   .heat-panel { top: 5%; right: 4%; width: 112px; padding: 9px; }
   .heat-reading { font-size: 17px; }
   .heat-caption { font-size: 6px; }

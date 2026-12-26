@@ -68,10 +68,23 @@
 
         <section class="game-screen" id="game-screen" aria-label="Forge level" hidden>
           <div class="scene-heading">
-            <span class="eyebrow">THE OLD FOUNDRY <span>·</span> <span id="level-depth">DEPTH 03</span></span>
+            <span class="eyebrow">THE OLD FOUNDRY <span>·</span> <span id="level-depth">LEVEL 01</span></span>
             <h2 id="level-title">The Bellows Room</h2>
-            <p id="level-description">Keep the heart of the forge alive.</p>
+            <p id="level-description">Turn both prisms to reveal the safe passage through the room.</p>
           </div>
+
+          <aside class="tutorial-panel" id="tutorial-panel" aria-label="Level 1 tutorial" aria-live="polite" hidden>
+            <div class="tutorial-panel-heading">
+              <span>FIELD GUIDE · LEVEL 01</span>
+              <span id="tutorial-step-count">01 / 05</span>
+            </div>
+            <h3 id="tutorial-title">Rotate a prism stalk</h3>
+            <p id="tutorial-instruction">Select a stalk, then press Q/E or drag it to change its angle.</p>
+            <div class="tutorial-progress" role="progressbar" aria-label="Tutorial progress" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
+              <span id="tutorial-progress-fill"></span>
+            </div>
+            <button class="tutorial-next" id="tutorial-next" type="button" disabled>CONTINUE <span aria-hidden="true">→</span></button>
+          </aside>
 
           <div class="heat-panel" aria-live="polite">
             <div class="heat-copy">

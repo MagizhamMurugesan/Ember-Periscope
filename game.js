@@ -38,7 +38,7 @@
       label: "SAFE PASSAGE",
       labelX: 184,
       labelY: 583,
-      points: [{ x: 165, y: 530 }, { x: 165, y: 620 }]
+      points: [{ x: 165, y: 530 }, { x: 165, y: 600 }]
     },
     {
       safe: false,
@@ -64,6 +64,29 @@
   ];
   const LEVEL_ONE_SENTRIES = SENTRIES.slice(0, 1);
   const LEVEL_ONE_ROUTES = CORRIDOR_ROUTES.filter((route) => route.safe);
+  const TUTORIAL_EXIT = { x: 165, y: 600, radius: 22 };
+  const TUTORIAL_STEPS = [
+    {
+      title: "Rotate the prism stalks",
+      instruction: "Select 1/2 and press Q/E, or drag a prism directly to turn it."
+    },
+    {
+      title: "Redirect the hearth beam",
+      instruction: "Aim both stalks so the light bounces between them and reaches the cinder lens."
+    },
+    {
+      title: "Identify the safe passage",
+      instruction: "The lens reveals the route. Gold is clear; red means a sentry is watching."
+    },
+    {
+      title: "Avoid the patrolling sentry",
+      instruction: "Move with WASD/arrows or click and steer. Stay outside the red cone."
+    },
+    {
+      title: "Reach the exit safely",
+      instruction: "Follow the verified gold passage to its glowing exit when the route is clear."
+    }
+  ];
   const canvas = document.getElementById("game-canvas");
   const context = canvas.getContext("2d");
   const menuScreen = document.getElementById("main-menu");
@@ -88,6 +111,13 @@
   const prismAngleOutputs = PRISMS.map((_, index) => document.getElementById(`prism-angle-${index}`));
   const opticStatus = document.getElementById("optic-status");
   const sentryStatus = document.getElementById("sentry-status");
+  const tutorialPanel = document.getElementById("tutorial-panel");
+  const tutorialStepCount = document.getElementById("tutorial-step-count");
+  const tutorialTitle = document.getElementById("tutorial-title");
+  const tutorialInstruction = document.getElementById("tutorial-instruction");
+  const tutorialProgress = tutorialPanel.querySelector(".tutorial-progress");
+  const tutorialProgressFill = document.getElementById("tutorial-progress-fill");
+  const tutorialNextButton = document.getElementById("tutorial-next");
 
   let pixelRatio = 1;
   let heat = 68;
@@ -108,6 +138,13 @@
   let playerDetected = false;
   let sentryBlocked = false;
   let lastSentryStatus = "";
+  let tutorialStep = 0;
+  let tutorialCanAdvance = false;
+  let tutorialRotatedPrism = false;
+  let tutorialSafeMoveDistance = 0;
+  let tutorialLastPlayerPosition = null;
+  let safePassageEntered = false;
+  let levelCompleted = false;
   const player = {
     x: 700,
     y: PLAYER_GROUND_Y,
@@ -664,6 +701,98 @@
     sentryStatus.classList.toggle("is-clear", !playerDetected && !sentryBlocked && !safeRouteCompromised);
   }
 
+  function updateTutorialPanel() {
+    tutorialPanel.classList.toggle("is-complete", levelCompleted);
+    if (levelCompleted) {
+      tutorialStepCount.textContent = "05 / 05";
+      tutorialTitle.textContent = "Level 1 complete";
+      tutorialInstruction.textContent = "You reached the exit through the verified safe passage.";
+      tutorialProgressFill.style.width = "100%";
+      tutorialProgress.setAttribute("aria-valuenow", "5");
+      tutorialNextButton.hidden = true;
+      return;
+    }
+
+    const step = TUTORIAL_STEPS[tutorialStep];
+    if (!step) return;
+    tutorialStepCount.textContent = `${String(tutorialStep + 1).padStart(2, "0")} / 05`;
+    tutorialTitle.textContent = step.title;
+    tutorialInstruction.textContent = step.instruction;
+    const completedSteps = tutorialStep + Number(tutorialCanAdvance);
+    tutorialProgressFill.style.width = `${completedSteps * 20}%`;
+    tutorialProgress.setAttribute("aria-valuenow", String(completedSteps));
+    tutorialNextButton.hidden = tutorialStep === TUTORIAL_STEPS.length - 1;
+    tutorialNextButton.disabled = !tutorialCanAdvance;
+  }
+
+  function isPlayerNearSafePassage() {
+    const route = activeCorridorRoutes().find((candidate) => candidate.safe);
+    for (let index = 1; index < route.points.length; index++) {
+      const start = route.points[index - 1];
+      const end = route.points[index];
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const lengthSquared = dx * dx + dy * dy;
+      const projection = lengthSquared === 0
+        ? 0
+        : clamp(((player.x - start.x) * dx + (player.y - start.y) * dy) / lengthSquared, 0, 1);
+      const closestX = start.x + projection * dx;
+      const closestY = start.y + projection * dy;
+      if (Math.hypot(player.x - closestX, player.y - closestY) <= 25) return true;
+    }
+    return false;
+  }
+
+  function updateTutorial() {
+    if (selectedLevel !== "bellows" || tutorialPanel.hidden || levelCompleted) return;
+
+    const distanceMoved = tutorialLastPlayerPosition
+      ? Math.hypot(player.x - tutorialLastPlayerPosition.x, player.y - tutorialLastPlayerPosition.y)
+      : 0;
+    if (tutorialStep === 3) {
+      tutorialSafeMoveDistance = playerDetected ? 0 : tutorialSafeMoveDistance + distanceMoved;
+    }
+    tutorialLastPlayerPosition = { x: player.x, y: player.y };
+
+    if (tutorialStep === 4 && safeRouteKnown && !safeRouteCompromised && !playerDetected &&
+        isPlayerNearSafePassage()) {
+      safePassageEntered = true;
+    }
+    if (tutorialStep === 4 && safePassageEntered && safeRouteKnown && !safeRouteCompromised &&
+        !playerDetected && Math.hypot(player.x - TUTORIAL_EXIT.x, player.y - TUTORIAL_EXIT.y) <= TUTORIAL_EXIT.radius) {
+      levelCompleted = true;
+      tutorialCanAdvance = false;
+      tutorialStep = TUTORIAL_STEPS.length;
+      clearPlayerInput();
+      player.isMoving = false;
+      updateTutorialPanel();
+      return;
+    }
+
+    const canAdvance = tutorialStep === 0
+      ? tutorialRotatedPrism
+      : tutorialStep === 1
+        ? beamAligned
+        : tutorialStep === 2
+          ? safeRouteKnown && !safeRouteCompromised
+          : tutorialStep === 3
+            ? tutorialSafeMoveDistance >= 60 && !playerDetected
+            : false;
+    if (canAdvance !== tutorialCanAdvance) {
+      tutorialCanAdvance = canAdvance;
+      updateTutorialPanel();
+    }
+  }
+
+  function advanceTutorial() {
+    if (selectedLevel !== "bellows" || levelCompleted || !tutorialCanAdvance || tutorialStep >= 4) return;
+    tutorialStep++;
+    tutorialCanAdvance = false;
+    tutorialSafeMoveDistance = 0;
+    tutorialLastPlayerPosition = { x: player.x, y: player.y };
+    updateTutorialPanel();
+  }
+
   function approach(value, target, amount) {
     if (value < target) return Math.min(value + amount, target);
     return Math.max(value - amount, target);
@@ -1165,6 +1294,35 @@
     }
   }
 
+  function drawTutorialExit(time) {
+    if (selectedLevel !== "bellows" || tutorialStep < 4) return;
+    const isClear = safeRouteKnown && !safeRouteCompromised && !playerDetected;
+    const color = isClear ? "#f0bf76" : "#d96f64";
+    const pulse = 9 + Math.sin(time * .006) * 2;
+    context.save();
+    context.globalAlpha = .85;
+    context.strokeStyle = color;
+    context.fillStyle = "rgba(13, 16, 15, .88)";
+    context.lineWidth = 2;
+    context.shadowColor = color;
+    context.shadowBlur = isClear ? 10 : 4;
+    context.beginPath();
+    context.arc(TUTORIAL_EXIT.x, TUTORIAL_EXIT.y, pulse, 0, Math.PI * 2);
+    context.stroke();
+    roundedRect(TUTORIAL_EXIT.x - 8, TUTORIAL_EXIT.y - 21, 16, 19, 3);
+    context.fill();
+    context.stroke();
+    context.shadowBlur = 0;
+    context.fillStyle = color;
+    context.beginPath();
+    context.arc(TUTORIAL_EXIT.x + 3, TUTORIAL_EXIT.y - 11, 1.2, 0, Math.PI * 2);
+    context.fill();
+    context.font = '7px "DM Mono", monospace';
+    context.textAlign = "center";
+    context.fillText("EXIT", TUTORIAL_EXIT.x, TUTORIAL_EXIT.y + 21);
+    context.restore();
+  }
+
   function drawSentries() {
     for (const sentry of activeSentries()) {
       const eyeX = sentry.x;
@@ -1367,6 +1525,7 @@
 
   function rotateSelectedPrism(direction) {
     PRISMS[selectedPrism].angle = normalizePrismAngle(PRISMS[selectedPrism].angle + direction * 3 * Math.PI / 180);
+    if (selectedLevel === "bellows") tutorialRotatedPrism = true;
     updatePrismControls();
   }
 
@@ -1509,9 +1668,11 @@
     drawFurnace(time);
     drawAmbient(time);
     if (!gameScreen.hidden) {
-      updateSentries(delta);
-      updatePlayer(delta);
-      updateSentryState();
+      if (!levelCompleted) {
+        updateSentries(delta);
+        updatePlayer(delta);
+        updateSentryState();
+      }
       drawHiddenCorridors(time);
     }
     drawBellows(time);
@@ -1520,6 +1681,8 @@
       drawCorridorRoutes(time);
       drawSentries();
       drawPeriscope(time);
+      updateTutorial();
+      drawTutorialExit(time);
       drawMoveTarget(time);
       drawPlayer(time, player.isMoving);
     }
@@ -1544,6 +1707,20 @@
   function startGame() {
     const level = levels[selectedLevel];
     clearPlayerInput();
+    corridorsRevealed = false;
+    safeRouteKnown = false;
+    safeRouteCompromised = false;
+    playerDetected = false;
+    sentryBlocked = false;
+    tutorialStep = 0;
+    tutorialCanAdvance = false;
+    tutorialRotatedPrism = false;
+    tutorialSafeMoveDistance = 0;
+    tutorialLastPlayerPosition = null;
+    safePassageEntered = false;
+    levelCompleted = false;
+    tutorialPanel.hidden = selectedLevel !== "bellows";
+    tutorialPanel.classList.remove("is-complete");
     PRISMS[0].angle = 70 * Math.PI / 180;
     PRISMS[1].angle = 108 * Math.PI / 180;
     selectPrism(0);
@@ -1562,6 +1739,7 @@
     levelDepth.textContent = level.depth;
     menuScreen.hidden = true;
     gameScreen.hidden = false;
+    updateTutorialPanel();
     button.focus();
   }
 
@@ -1603,6 +1781,7 @@
     prismButton.addEventListener("click", () => selectPrism(Number(prismButton.dataset.prism)));
   }
   playButton.addEventListener("click", startGame);
+  tutorialNextButton.addEventListener("click", advanceTutorial);
   controlsButton.addEventListener("click", openControls);
   closeControlsButton.addEventListener("click", closeControls);
   doneControlsButton.addEventListener("click", closeControls);
@@ -1647,6 +1826,7 @@
     const prism = PRISMS[activePrismDrag.index];
     const pointerAngle = Math.atan2(point.y - prism.y, point.x - prism.x);
     prism.angle = normalizePrismAngle(pointerAngle + activePrismDrag.angleOffset);
+    if (selectedLevel === "bellows") tutorialRotatedPrism = true;
     updatePrismControls();
     event.preventDefault();
   });
