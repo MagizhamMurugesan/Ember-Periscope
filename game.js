@@ -14,6 +14,36 @@
     { x: 760, y: 340, baseY: 512, angle: 70 * Math.PI / 180 },
     { x: 570, y: 460, baseY: 512, angle: 108 * Math.PI / 180 }
   ];
+  const CORRIDOR_ROUTES = [
+    {
+      safe: true,
+      label: "SAFE PASSAGE",
+      labelX: 184,
+      labelY: 583,
+      points: [{ x: 165, y: 530 }, { x: 165, y: 620 }]
+    },
+    {
+      safe: false,
+      label: "ASHFALL",
+      labelX: 64,
+      labelY: 550,
+      points: [{ x: 165, y: 435 }, { x: 105, y: 486 }, { x: 71, y: 612 }]
+    },
+    {
+      safe: false,
+      label: "UNSTABLE",
+      labelX: 408,
+      labelY: 585,
+      points: [{ x: 165, y: 435 }, { x: 252, y: 486 }, { x: 363, y: 542 }, { x: 525, y: 613 }]
+    },
+    {
+      safe: false,
+      label: "FURNACE VENT",
+      labelX: 864,
+      labelY: 580,
+      points: [{ x: 735, y: 505 }, { x: 853, y: 548 }, { x: 1080, y: 612 }]
+    }
+  ];
   const canvas = document.getElementById("game-canvas");
   const context = canvas.getContext("2d");
   const menuScreen = document.getElementById("main-menu");
@@ -816,6 +846,78 @@
     context.restore();
   }
 
+  function drawCorridorRoutes(time) {
+    if (!corridorsRevealed) return;
+
+    for (const route of CORRIDOR_ROUTES) {
+      context.save();
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      context.beginPath();
+      context.moveTo(route.points[0].x, route.points[0].y);
+      for (let index = 1; index < route.points.length; index++) {
+        context.lineTo(route.points[index].x, route.points[index].y);
+      }
+
+      context.strokeStyle = "rgba(9, 12, 12, .8)";
+      context.lineWidth = 12;
+      context.stroke();
+      if (route.safe) {
+        context.shadowColor = "#e9a94f";
+        context.shadowBlur = 13 + Math.sin(time * .004) * 3;
+        context.strokeStyle = "rgba(230, 166, 86, .38)";
+        context.lineWidth = 8;
+        context.stroke();
+        context.shadowBlur = 3;
+        context.strokeStyle = "#e7b66f";
+        context.lineWidth = 3;
+        context.stroke();
+        context.shadowBlur = 0;
+        context.strokeStyle = "rgba(255, 232, 179, .9)";
+        context.lineWidth = 1;
+        context.stroke();
+      } else {
+        context.setLineDash([9, 8]);
+        context.strokeStyle = "rgba(171, 62, 54, .62)";
+        context.lineWidth = 3;
+        context.stroke();
+        context.setLineDash([]);
+      }
+
+      context.shadowBlur = 0;
+      context.font = '8px "DM Mono", monospace';
+      context.fillStyle = route.safe ? "#edc17d" : "#c47768";
+      context.fillText(route.label, route.labelX, route.labelY);
+      context.restore();
+    }
+
+    for (const route of CORRIDOR_ROUTES) {
+      const end = route.points[route.points.length - 1];
+      context.save();
+      context.translate(end.x, end.y);
+      if (route.safe) {
+        context.strokeStyle = "#f4c578";
+        context.lineWidth = 2;
+        context.beginPath();
+        context.arc(0, 0, 10, 0, Math.PI * 2);
+        context.moveTo(-4, 0);
+        context.lineTo(-1, 4);
+        context.lineTo(5, -4);
+        context.stroke();
+      } else {
+        context.strokeStyle = "rgba(218, 91, 77, .74)";
+        context.lineWidth = 2;
+        context.beginPath();
+        context.moveTo(-4, -4);
+        context.lineTo(4, 4);
+        context.moveTo(4, -4);
+        context.lineTo(-4, 4);
+        context.stroke();
+      }
+      context.restore();
+    }
+  }
+
   function setOpticStatus(message, isAligned) {
     if (beamAligned === isAligned && opticStatus.textContent === message) return;
     beamAligned = isAligned;
@@ -844,7 +946,7 @@
         blocked: !receiverHit
       });
       isAligned = receiverHit !== null;
-      status = isAligned ? "CORRIDORS REVEALED" : "LOWER PRISM OUT OF LINE";
+        status = isAligned ? "SAFE ROUTE IDENTIFIED" : "LOWER PRISM OUT OF LINE";
       if (!isAligned) {
         guidePaths.push({ start: PRISMS[1], end: CINDER_RECEIVER });
         blockedTargets.push(CINDER_RECEIVER);
@@ -1038,6 +1140,7 @@
     drawBellows(time);
     drawAnvil();
     if (!gameScreen.hidden) {
+      drawCorridorRoutes(time);
       drawPeriscope(time);
       drawPlayer(time, updatePlayer(delta));
     }
