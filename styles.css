@@ -251,6 +251,7 @@ button { font: inherit; }
 .prism-hint i { padding: 0 4px; color: #d58a57; font-style: normal; }
 .optic-status { display: block; margin-top: 5px; color: #b6a58f; font-size: 6px; letter-spacing: .09em; }
 .optic-status.is-aligned { color: #f2bd72; text-shadow: 0 0 10px rgba(239, 148, 65, .65); }
+.optic-status.is-blocked { color: #d7816e; }
 
 .scene-footer { left: 5.2%; bottom: 5.2%; right: 5.2%; display: flex; justify-content: space-between; color: rgba(226, 214, 194, .68); font-size: clamp(6px, .64vw, 8px); letter-spacing: .11em; pointer-events: none; }
 .coordinate span { color: #d7814c; padding: 0 4px; }

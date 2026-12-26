@@ -49,6 +49,7 @@
   let selectedPrism = 0;
   let activePrismDrag = null;
   let beamAligned = false;
+  let corridorsRevealed = false;
   const player = {
     x: 700,
     facing: 1,
@@ -61,7 +62,7 @@
       label: "01 / THE BELLOWS ROOM",
       title: "The Bellows Room",
       depth: "DEPTH 03",
-      description: "Guide the hearth-light through both prisms to the cinder lens."
+      description: "Reflect the hearth-light into the cinder lens to reveal the hidden corridors."
     },
     anvil: {
       label: "02 / THE ANVIL CHAMBER",
@@ -533,7 +534,7 @@
     };
   }
 
-  function drawBeam(start, end, time) {
+  function drawBeam(start, end, time, isBlocked) {
     const dx = end.x - start.x;
     const dy = end.y - start.y;
     const length = Math.hypot(dx, dy);
@@ -541,34 +542,67 @@
 
     context.save();
     context.lineCap = "round";
+    context.setLineDash(isBlocked ? [9, 7] : []);
     context.beginPath();
     context.moveTo(start.x, start.y);
     context.lineTo(end.x, end.y);
-    context.strokeStyle = "rgba(255, 117, 52, .48)";
-    context.lineWidth = 8;
-    context.shadowColor = "#ff783c";
-    context.shadowBlur = 16 + Math.sin(time * .006) * 3;
+    context.strokeStyle = isBlocked ? "rgba(220, 82, 70, .29)" : "rgba(255, 117, 52, .48)";
+    context.lineWidth = isBlocked ? 6 : 8;
+    context.shadowColor = isBlocked ? "#d94e46" : "#ff783c";
+    context.shadowBlur = isBlocked ? 7 : 16 + Math.sin(time * .006) * 3;
     context.stroke();
     context.shadowBlur = 4;
-    context.strokeStyle = "#ffb667";
-    context.lineWidth = 3;
+    context.strokeStyle = isBlocked ? "#e98570" : "#ffb667";
+    context.lineWidth = isBlocked ? 1.5 : 3;
     context.stroke();
     context.shadowBlur = 0;
-    context.strokeStyle = "#fff0bf";
-    context.lineWidth = 1.2;
+    context.strokeStyle = isBlocked ? "#f5b2a1" : "#fff0bf";
+    context.lineWidth = isBlocked ? 1 : 1.2;
     context.stroke();
+    context.setLineDash([]);
 
     const arrowDistance = length * .73;
     const arrowX = start.x + dx / length * arrowDistance;
     const arrowY = start.y + dy / length * arrowDistance;
     const angle = Math.atan2(dy, dx);
-    context.fillStyle = "#fff0bf";
+    context.fillStyle = isBlocked ? "#f5b2a1" : "#fff0bf";
     context.beginPath();
     context.moveTo(arrowX + Math.cos(angle) * 7, arrowY + Math.sin(angle) * 7);
     context.lineTo(arrowX + Math.cos(angle + 2.5) * 5, arrowY + Math.sin(angle + 2.5) * 5);
     context.lineTo(arrowX + Math.cos(angle - 2.5) * 5, arrowY + Math.sin(angle - 2.5) * 5);
     context.closePath();
     context.fill();
+    context.restore();
+  }
+
+  function drawBlockedMarker(point, time) {
+    const x = point.x + 30;
+    const y = point.y - 27;
+    const pulse = 1 + Math.sin(time * .006) * .12;
+    context.save();
+    context.translate(x, y);
+    context.scale(pulse, pulse);
+    context.strokeStyle = "rgba(238, 116, 95, .88)";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(0, 0, 7, 0, Math.PI * 2);
+    context.moveTo(-3, -3);
+    context.lineTo(3, 3);
+    context.moveTo(3, -3);
+    context.lineTo(-3, 3);
+    context.stroke();
+    context.restore();
+  }
+
+  function drawGuidePath(start, end) {
+    context.save();
+    context.setLineDash([3, 8]);
+    context.strokeStyle = "rgba(222, 188, 143, .25)";
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.moveTo(start.x, start.y);
+    context.lineTo(end.x, end.y);
+    context.stroke();
     context.restore();
   }
 
@@ -700,11 +734,94 @@
     context.restore();
   }
 
-  function setBeamAligned(isAligned) {
-    if (beamAligned === isAligned) return;
+  function drawHiddenCorridors(time) {
+    const centerX = 165;
+    const floorY = 540;
+    const halfWidth = 68;
+    const height = 190;
+    const topY = floorY - height;
+
+    function archPath(halfSpan, archHeight) {
+      context.beginPath();
+      context.moveTo(centerX - halfSpan, floorY);
+      context.lineTo(centerX - halfSpan, floorY - archHeight * .56);
+      context.quadraticCurveTo(centerX - halfSpan, floorY - archHeight, centerX, floorY - archHeight);
+      context.quadraticCurveTo(centerX + halfSpan, floorY - archHeight, centerX + halfSpan, floorY - archHeight * .56);
+      context.lineTo(centerX + halfSpan, floorY);
+      context.closePath();
+    }
+
+    context.save();
+    if (!corridorsRevealed) {
+      archPath(halfWidth, height);
+      context.strokeStyle = "rgba(190, 166, 132, .09)";
+      context.lineWidth = 2;
+      context.stroke();
+      context.restore();
+      return;
+    }
+
+    const glow = beamAligned ? .2 + (Math.sin(time * .004) + 1) * .06 : .045;
+    const aura = context.createRadialGradient(centerX, 414, 10, centerX, 414, 230);
+    aura.addColorStop(0, `rgba(235, 119, 53, ${glow})`);
+    aura.addColorStop(1, "rgba(226, 95, 43, 0)");
+    context.fillStyle = aura;
+    context.fillRect(0, topY - 24, 390, HEIGHT - topY);
+
+    const tunnel = context.createLinearGradient(centerX, topY, centerX, floorY);
+    tunnel.addColorStop(0, beamAligned ? "#33261b" : "#1b1b18");
+    tunnel.addColorStop(.42, "#121615");
+    tunnel.addColorStop(1, "#090d0d");
+    archPath(halfWidth, height);
+    context.fillStyle = tunnel;
+    context.fill();
+    context.strokeStyle = beamAligned ? "rgba(255, 190, 111, .84)" : "rgba(177, 143, 98, .42)";
+    context.lineWidth = beamAligned ? 3 : 1.5;
+    context.stroke();
+
+    for (let layer = 1; layer <= 4; layer++) {
+      const span = halfWidth - layer * 12;
+      const archHeight = height - layer * 31;
+      archPath(span, archHeight);
+      context.strokeStyle = beamAligned
+        ? `rgba(231, 162, 92, ${.52 - layer * .08})`
+        : `rgba(161, 133, 98, ${.25 - layer * .035})`;
+      context.lineWidth = 1.5;
+      context.stroke();
+    }
+
+    const vanishingY = floorY - height * .78;
+    context.lineWidth = 2;
+    context.strokeStyle = beamAligned ? "rgba(248, 172, 92, .63)" : "rgba(154, 127, 92, .28)";
+    context.beginPath();
+    context.moveTo(centerX - halfWidth + 7, floorY - 5);
+    context.lineTo(centerX, vanishingY);
+    context.lineTo(centerX + halfWidth - 7, floorY - 5);
+    context.moveTo(centerX, vanishingY);
+    context.lineTo(centerX - 37, floorY - 3);
+    context.moveTo(centerX, vanishingY);
+    context.lineTo(centerX + 37, floorY - 3);
+    context.stroke();
+
+    context.beginPath();
+    context.moveTo(CINDER_RECEIVER.x, CINDER_RECEIVER.y);
+    context.bezierCurveTo(275, 307, 208, 305, centerX, topY + 9);
+    context.strokeStyle = beamAligned ? "rgba(255, 174, 85, .72)" : "rgba(203, 153, 100, .2)";
+    context.lineWidth = beamAligned ? 3 : 1;
+    context.setLineDash(beamAligned ? [] : [5, 8]);
+    context.shadowColor = "#ff843f";
+    context.shadowBlur = beamAligned ? 14 : 0;
+    context.stroke();
+    context.setLineDash([]);
+    context.restore();
+  }
+
+  function setOpticStatus(message, isAligned) {
+    if (beamAligned === isAligned && opticStatus.textContent === message) return;
     beamAligned = isAligned;
-    opticStatus.textContent = isAligned ? "CINDER LENS CHARGED" : "AIM BOTH PRISMS";
+    opticStatus.textContent = message;
     opticStatus.classList.toggle("is-aligned", isAligned);
+    opticStatus.classList.toggle("is-blocked", !isAligned);
   }
 
   function drawPeriscope(time) {
@@ -712,25 +829,38 @@
     const firstReflection = reflectRay(incoming, PRISMS[0].angle);
     const secondHit = rayCircleIntersection(PRISMS[0], firstReflection, PRISMS[1], 23);
     const segments = [{ start: HEARTH_SOURCE, end: PRISMS[0] }];
+    const guidePaths = [];
+    const blockedTargets = [];
     let isAligned = false;
+    let status = "UPPER PRISM OUT OF LINE";
 
     if (secondHit) {
-      segments.push({ start: PRISMS[0], end: secondHit });
+      segments.push({ start: PRISMS[0], end: secondHit, blocked: false });
       const outgoing = reflectRay(firstReflection, PRISMS[1].angle);
       const receiverHit = rayCircleIntersection(secondHit, outgoing, CINDER_RECEIVER, 23);
       segments.push({
         start: secondHit,
-        end: receiverHit || rayEndpoint(secondHit, outgoing, 440)
+        end: receiverHit || rayEndpoint(secondHit, outgoing, 440),
+        blocked: !receiverHit
       });
       isAligned = receiverHit !== null;
+      status = isAligned ? "CORRIDORS REVEALED" : "LOWER PRISM OUT OF LINE";
+      if (!isAligned) {
+        guidePaths.push({ start: PRISMS[1], end: CINDER_RECEIVER });
+        blockedTargets.push(CINDER_RECEIVER);
+      }
     } else {
       segments.push({
         start: PRISMS[0],
-        end: rayEndpoint(PRISMS[0], firstReflection, 440)
+        end: rayEndpoint(PRISMS[0], firstReflection, 440),
+        blocked: true
       });
+      guidePaths.push({ start: PRISMS[0], end: PRISMS[1] });
+      blockedTargets.push(PRISMS[1]);
     }
 
-    setBeamAligned(isAligned);
+    if (isAligned) corridorsRevealed = true;
+    setOpticStatus(status, isAligned);
 
     context.save();
     context.lineCap = "round";
@@ -746,8 +876,10 @@
     context.restore();
 
     drawCinderReceiver(time, isAligned);
-    for (const segment of segments) drawBeam(segment.start, segment.end, time);
+    for (const guide of guidePaths) drawGuidePath(guide.start, guide.end);
+    for (const segment of segments) drawBeam(segment.start, segment.end, time, segment.blocked);
     for (const prism of PRISMS) drawPrismStand(prism, time);
+    for (const target of blockedTargets) drawBlockedMarker(target, time);
   }
 
   function updatePrismControls() {
@@ -902,6 +1034,7 @@
     drawWall(time);
     drawFurnace(time);
     drawAmbient(time);
+    if (!gameScreen.hidden) drawHiddenCorridors(time);
     drawBellows(time);
     drawAnvil();
     if (!gameScreen.hidden) {
@@ -932,7 +1065,7 @@
     PRISMS[0].angle = 70 * Math.PI / 180;
     PRISMS[1].angle = 108 * Math.PI / 180;
     selectPrism(0);
-    setBeamAligned(false);
+    setOpticStatus("AIM BOTH PRISMS", false);
     updatePrismControls();
     player.x = 700;
     player.facing = 1;
