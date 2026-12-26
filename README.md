@@ -13,6 +13,8 @@ Open `index.html` in a modern browser. No build step or dependencies are require
 - Level 2 is a distinct, denser forge layout with three patrols, added slag-and-press obstacles, two safe corridors, and four dangerous branches. Its four-node prism chain must be aligned in sequence to reveal the routes; select nodes with **1-4**, **Q/E**, or direct mouse interaction.
 - Level 3 intensifies the patrols and shortens the charcoal-draft cycle while retaining two alternate passages.
 - Advanced levels 2 and 3 run staggered warning, active, and dormant draft cycles. The HUD and in-world markers show each current's phase and countdown; route colors change with active drafts and patrol sightlines. An ignition flare gives a brief escape window before contact becomes lethal, so watch the timing and wait for a clear lane.
+- The in-game HUD tracks the current objective and player condition alongside level, gravity, action count, prism angles, and hazard phases.
+- Procedural Web Audio cues mark prism rotations, gravity shifts, route discoveries, collisions, and Level 1 completion. Use **Sound On/Off** to mute or enable them.
 - Follow the five-step Level 1 field guide: rotate the prisms, align the beam, verify the passage, evade the sentry, then enter the marked exit while the route is clear.
 - Open **Controls** for the in-game keyboard and mouse controls.
 - Move smoothly around the forge with the **Arrow keys** or **W/A/S/D**; move into the upper lane to evade red sentry cones.

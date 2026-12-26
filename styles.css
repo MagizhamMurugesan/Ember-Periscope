@@ -191,7 +191,8 @@ button { font: inherit; }
 .eyebrow { color: #c8a47f; font-size: clamp(7px, .7vw, 9px); letter-spacing: .16em; }
 .scene-heading .eyebrow span { color: #dc8146; padding: 0 4px; }
 .scene-heading h2 { margin: 13px 0 5px; color: #eee6d9; font: 500 clamp(22px, 3vw, 42px)/1.1 "Playfair Display", Georgia, serif; letter-spacing: -.025em; text-shadow: 0 2px 18px rgba(0,0,0,.4); }
-.scene-heading p { margin: 0; color: #c1b6a5; font-size: clamp(10px, 1vw, 13px); letter-spacing: .015em; }
+.scene-heading p { max-width: min(38vw, 430px); margin: 0; color: #e2bd91; font: clamp(7px, .7vw, 9px)/1.45 var(--mono); letter-spacing: .07em; }
+.game-screen.is-level-complete .scene-heading h2 { color: #f2c77f; text-shadow: 0 0 20px rgba(239, 177, 95, .65); }
 
 .tutorial-panel {
   top: 27%;
@@ -248,6 +249,7 @@ button { font: inherit; }
   transition: border-color .2s, box-shadow .2s;
 }
 .gravity-panel.is-shifting { border-color: rgba(240, 191, 118, .75); box-shadow: 0 0 18px rgba(224, 152, 84, .25); }
+.gravity-panel.is-shifting .gravity-heading strong { animation: gravity-flash .3s ease-out; }
 .gravity-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 7px; color: #a9a092; font: 6px var(--mono); letter-spacing: .1em; }
 .gravity-heading strong { color: #f0bf76; font-size: 8px; white-space: nowrap; }
 .gravity-progress { height: 3px; margin-top: 9px; overflow: hidden; background: rgba(220, 211, 192, .14); }
@@ -287,11 +289,13 @@ button { font: inherit; }
 }
 .prism-select:hover { border-color: rgba(231, 153, 94, .64); }
 .prism-select.is-selected { color: #f0dfc8; background: rgba(79, 45, 28, .67); border-color: #cb8050; }
+.prism-select.is-rotating { animation: prism-rotation-flash .28s ease-out; }
 .prism-select[hidden] { display: none; }
 .prism-select:focus-visible { outline: 2px solid #f1b176; outline-offset: 2px; }
 .prism-number { color: #e0915c; font-size: 8px; }
 .prism-name { overflow: hidden; font-size: 6px; letter-spacing: .06em; text-overflow: ellipsis; white-space: nowrap; }
 .prism-select output { color: #e2bd91; font-size: 7px; }
+.prism-panel.is-discovered { animation: discovery-flash .9s ease-out; }
 .prism-hint { display: block; margin-top: 7px; color: #aaa194; font-size: 6px; letter-spacing: .12em; }
 .prism-hint i { padding: 0 4px; color: #d58a57; font-style: normal; }
 .optic-status { display: block; margin-top: 5px; color: #b6a58f; font-size: 6px; letter-spacing: .09em; }
@@ -309,6 +313,11 @@ button { font: inherit; }
 
 .scene-footer { left: 5.2%; bottom: 5.2%; right: 5.2%; display: flex; justify-content: space-between; color: rgba(226, 214, 194, .68); font-size: clamp(6px, .64vw, 8px); letter-spacing: .11em; pointer-events: none; }
 .coordinate span { color: #d7814c; padding: 0 4px; }
+.player-status { color: #d8c5a5; font: 6px var(--mono); letter-spacing: .1em; }
+.player-status.is-clear { color: #d9c7a8; }
+.player-status.is-moving { color: #e9bd7a; }
+.player-status.is-alert { color: #f08a72; text-shadow: 0 0 9px rgba(222, 77, 63, .34); }
+.player-status.is-complete { color: #f2c77f; text-shadow: 0 0 10px rgba(239, 177, 95, .4); }
 .sound-wave { color: #dc8b50; letter-spacing: -.19em; margin-right: 8px; }
 .game-actions { right: 5.2%; bottom: 12%; display: flex; align-items: center; gap: 9px; }
 .bellows-control { display: flex; align-items: center; gap: 12px; padding: 10px 12px; color: #eee2d0; text-align: left; cursor: pointer; background: rgba(18, 19, 17, .78); border: 1px solid rgba(223, 150, 94, .42); box-shadow: 0 5px 22px rgba(0,0,0,.28); transition: background .2s, border-color .2s, transform .15s; }
@@ -320,8 +329,26 @@ button { font: inherit; }
 .bellows-copy strong { font-size: 8px; letter-spacing: .12em; font-weight: 500; }
 .bellows-copy small { color: #aaa194; font-size: 7px; letter-spacing: .08em; }
 .bellows-key { display: grid; place-items: center; width: 22px; height: 22px; margin-left: 7px; color: #aaa194; border: 1px solid rgba(222, 209, 187, .26); font-size: 12px; }
+.sound-toggle { padding: 10px 8px; color: #d2c8b9; font: 7px var(--mono); letter-spacing: .08em; cursor: pointer; background: rgba(18, 19, 17, .72); border: 1px solid rgba(223, 150, 94, .26); }
+.sound-toggle[aria-pressed="true"] { color: #f0bf76; border-color: rgba(223, 150, 94, .55); }
+.sound-toggle:disabled { color: #77736b; cursor: not-allowed; }
+.sound-toggle:focus-visible { outline: 2px solid #f1b176; outline-offset: 2px; }
 .back-button { padding: 12px 10px; color: #d2c8b9; font-size: 8px; letter-spacing: .12em; cursor: pointer; background: rgba(18, 19, 17, .64); border: 1px solid rgba(223, 150, 94, .26); }
 .back-button:hover { color: #f0a36a; border-color: #db925d; }
+
+@keyframes prism-rotation-flash {
+  0% { box-shadow: 0 0 0 rgba(232, 157, 88, 0); }
+  45% { box-shadow: 0 0 12px rgba(232, 157, 88, .75); }
+  100% { box-shadow: 0 0 0 rgba(232, 157, 88, 0); }
+}
+@keyframes discovery-flash {
+  0% { border-color: #f4c578; box-shadow: 0 0 26px rgba(244, 197, 120, .65); }
+  100% { border-color: rgba(211, 183, 142, .2); box-shadow: 0 7px 24px rgba(0,0,0,.2); }
+}
+@keyframes gravity-flash {
+  0% { color: #fff0bd; text-shadow: 0 0 16px rgba(255, 202, 117, .9); }
+  100% { color: #f0bf76; text-shadow: 0 0 0 rgba(255, 202, 117, 0); }
+}
 
 .failure-overlay {
   position: absolute;
@@ -409,6 +436,7 @@ button { font: inherit; }
   .menu-version { right: 5%; bottom: 2%; font-size: 5px; }
   .scene-heading { top: 6%; left: 5%; }
   .scene-heading h2 { margin-top: 8px; }
+  .scene-heading p { max-width: 42vw; font-size: 8px; }
   .tutorial-panel { top: 24%; left: 4%; width: 42%; padding: 7px; }
   .tutorial-panel-heading { font-size: 5px; }
   .tutorial-panel h3 { margin-top: 6px; font-size: 12px; }
@@ -439,6 +467,9 @@ button { font: inherit; }
   .bellows-icon { width: 25px; height: 25px; }
   .bellows-key { display: none; }
   .back-button { padding: 10px 6px; font-size: 6px; }
+  .sound-toggle { padding: 8px 5px; font-size: 5px; }
+  .player-status { font-size: 4px; }
+  .scene-footer { gap: 5px; }
   .scene-footer { left: 5%; right: 5%; bottom: 5%; font-size: 6px; }
   .bottom-bar { font-size: 6px; }
   .footer-muted { display: none; }
@@ -453,5 +484,5 @@ button { font: inherit; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }

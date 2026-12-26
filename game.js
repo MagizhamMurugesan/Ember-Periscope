@@ -191,6 +191,8 @@
   const levelTitle = document.getElementById("level-title");
   const levelDescription = document.getElementById("level-description");
   const levelDepth = document.getElementById("level-depth");
+  const playerStatus = document.getElementById("player-status");
+  const soundToggle = document.getElementById("sound-toggle");
   const selectedLevelLabel = document.getElementById("selected-level-label");
   const levelButtons = [...document.querySelectorAll(".level-card")];
   const button = document.getElementById("bellows-button");
@@ -203,6 +205,7 @@
   const prismCountLabel = document.getElementById("prism-count");
   const prismHint = document.getElementById("prism-hint");
   const opticStatus = document.getElementById("optic-status");
+  const prismPanel = document.querySelector(".prism-panel");
   const sentryStatus = document.getElementById("sentry-status");
   const draftStatus = document.getElementById("draft-status");
   const tutorialPanel = document.getElementById("tutorial-panel");
@@ -221,6 +224,7 @@
   const failureCause = document.getElementById("failure-cause");
   const retryButton = document.getElementById("retry-button");
   const failureMenuButton = document.getElementById("failure-menu-button");
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
 
   let pixelRatio = 1;
   let heat = 68;
@@ -250,6 +254,14 @@
   let levelCompleted = false;
   let levelFailed = false;
   let draftHazards = [];
+  let audioContext = null;
+  let audioResumePending = false;
+  let audioEnabled = typeof AudioContextConstructor === "function";
+  let previousCollisionType = null;
+  let lastPlayerCollisionType = null;
+  let collisionStatusUntil = 0;
+  let prismFeedbackIndex = -1;
+  let prismFeedbackUntil = 0;
   let gravityDirectionIndex = 0;
   let actionsSinceGravityShift = 0;
   let gravityAngle = Math.PI / 2;
@@ -288,6 +300,82 @@
       description: "Outrun faster patrols and time both passages between the charcoal currents."
     }
   };
+
+  function updateSoundToggle() {
+    const supported = typeof AudioContextConstructor === "function";
+    soundToggle.disabled = !supported;
+    soundToggle.textContent = supported ? audioEnabled ? "SOUND ON" : "SOUND OFF" : "AUDIO N/A";
+    soundToggle.setAttribute("aria-pressed", String(audioEnabled));
+    soundToggle.setAttribute("aria-label", !supported
+      ? "Sound effects unavailable"
+      : audioEnabled ? "Mute sound effects" : "Enable sound effects");
+  }
+
+  function activateAudio() {
+    if (!audioEnabled || typeof AudioContextConstructor !== "function") return;
+    if (!audioContext) audioContext = new AudioContextConstructor();
+    if (audioContext.state !== "suspended" || audioResumePending) return;
+
+    audioResumePending = true;
+    audioContext.resume().then(
+      () => {
+        audioResumePending = false;
+      },
+      (error) => {
+        audioResumePending = false;
+        audioEnabled = false;
+        console.error("Unable to resume Ember Periscope sound effects.", error);
+        updateSoundToggle();
+      }
+    );
+  }
+
+  function playTone(startFrequency, endFrequency, duration, waveform, volume, delay = 0) {
+    if (!audioEnabled) return;
+    activateAudio();
+    if (!audioContext) return;
+
+    const start = audioContext.currentTime + delay;
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.type = waveform;
+    oscillator.frequency.setValueAtTime(startFrequency, start);
+    oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, endFrequency), start + duration);
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.exponentialRampToValueAtTime(volume, start + .012);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+    oscillator.start(start);
+    oscillator.stop(start + duration + .015);
+  }
+
+  function playFeedback(event) {
+    if (!audioEnabled) return;
+    if (event === "rotation") {
+      playTone(680, 1040, .075, "triangle", .025);
+    } else if (event === "gravity") {
+      playTone(190, 72, .32, "sawtooth", .035);
+      playTone(392, 587, .24, "sine", .025, .04);
+    } else if (event === "discovery") {
+      [523, 659, 784, 1047].forEach((frequency, index) => {
+        playTone(frequency, frequency * 1.015, .16, "sine", .035, index * .085);
+      });
+    } else if (event === "collision") {
+      playTone(138, 58, .13, "triangle", .045);
+    } else if (event === "complete") {
+      [523, 659, 784, 1047].forEach((frequency, index) => {
+        playTone(frequency, frequency * 1.02, .22, "sine", .04, index * .12);
+      });
+    }
+  }
+
+  function toggleSound() {
+    if (typeof AudioContextConstructor !== "function") return;
+    audioEnabled = !audioEnabled;
+    updateSoundToggle();
+    if (audioEnabled) activateAudio();
+  }
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const unitPhase = (value) => ((value % 1) + 1) % 1;
@@ -391,6 +479,7 @@
   function triggerDraftFailure(hazard) {
     if (levelFailed || levelCompleted) return;
     levelFailed = true;
+    playFeedback("collision");
     failureCause.textContent = `${hazard.name} caught you in the dying charcoal current.`;
     failureOverlay.hidden = false;
     clearPlayerInput();
@@ -448,6 +537,7 @@
       gravityTargetAngle += Math.PI / 2;
       gravityTransitionElapsed = 0;
       gravityPanel.classList.add("is-shifting");
+      playFeedback("gravity");
       window.setTimeout(() => gravityPanel.classList.remove("is-shifting"), 300);
     }
     updateGravityHud();
@@ -1242,6 +1332,74 @@
     return "NO CLEAR ROUTE · WAIT FOR THE PATROL OR DRAFT";
   }
 
+  function updateGameHud() {
+    const now = performance.now();
+    const playerInIgnition = draftHazards.some((hazard) =>
+      hazard.phase === "active" &&
+      hazard.phaseElapsed < DRAFT_TIMINGS[selectedLevel].ignitionGrace &&
+      pointInDraftZone(player.x, player.y, hazard, PLAYER_RADIUS)
+    );
+    const playerInWarning = draftHazards.some((hazard) =>
+      hazard.phase === "warning" && pointInDraftZone(player.x, player.y, hazard, PLAYER_RADIUS)
+    );
+    let condition = "READY";
+    let conditionClass = "is-clear";
+    if (levelCompleted) {
+      condition = "LEVEL COMPLETE";
+      conditionClass = "is-complete";
+    } else if (levelFailed) {
+      condition = "HAZARD CONTACT";
+      conditionClass = "is-alert";
+    } else if (playerDetected) {
+      condition = "DETECTED";
+      conditionClass = "is-alert";
+    } else if (now < collisionStatusUntil && lastPlayerCollisionType) {
+      const collisionLabels = {
+        wall: "WALL",
+        environment: "OBSTACLE",
+        object: "IRON",
+        sentry: "SENTRY"
+      };
+      condition = `BLOCKED · ${collisionLabels[lastPlayerCollisionType]}`;
+      conditionClass = "is-alert";
+    } else if (playerInIgnition) {
+      condition = "DRAFT IGNITING";
+      conditionClass = "is-alert";
+    } else if (playerInWarning) {
+      condition = "DRAFT WARNING";
+      conditionClass = "is-alert";
+    } else if (player.isMoving) {
+      condition = "MOVING";
+      conditionClass = "is-moving";
+    }
+
+    playerStatus.textContent = `PLAYER · ${condition}`;
+    playerStatus.classList.toggle("is-clear", conditionClass === "is-clear");
+    playerStatus.classList.toggle("is-moving", conditionClass === "is-moving");
+    playerStatus.classList.toggle("is-alert", conditionClass === "is-alert");
+    playerStatus.classList.toggle("is-complete", conditionClass === "is-complete");
+
+    let objective;
+    if (levelCompleted) {
+      objective = "LEVEL COMPLETE · EXIT REACHED";
+    } else if (levelFailed) {
+      objective = "RUN ENDED · RETRY OR RETURN TO THE MENU";
+    } else if (selectedLevel === "bellows") {
+      const step = TUTORIAL_STEPS[tutorialStep];
+      objective = step ? step.title.toUpperCase() : "REACH THE EXIT SAFELY";
+    } else if (playerDetected) {
+      objective = "BREAK SENTRY SIGHT, THEN FOLLOW THE GOLD ROUTE";
+    } else if (!beamAligned) {
+      objective = `ALIGN ALL ${activePrisms().length} PRISM NODES`;
+    } else if (safeRouteCompromised) {
+      objective = "WAIT FOR A CLEAR PASSAGE";
+    } else {
+      objective = "FOLLOW GOLD · AVOID SENTRY SIGHT AND ACTIVE DRAFTS";
+    }
+    const objectiveText = `OBJECTIVE · ${objective}`;
+    if (levelDescription.textContent !== objectiveText) levelDescription.textContent = objectiveText;
+  }
+
   function updateSentryState() {
     playerDetected = false;
     for (const sentry of activeSentries()) {
@@ -1333,6 +1491,8 @@
       tutorialStep = TUTORIAL_STEPS.length;
       clearPlayerInput();
       player.isMoving = false;
+      gameScreen.classList.add("is-level-complete");
+      playFeedback("complete");
       updateTutorialPanel();
       return;
     }
@@ -1413,27 +1573,40 @@
         targetVelocityY = targetY / targetDistance * targetSpeed;
       }
     } else {
-      targetVelocityX = gravityVectorX * GRAVITY_DRIFT_SPEED;
-      targetVelocityY = gravityVectorY * GRAVITY_DRIFT_SPEED;
+      targetVelocityX = 0;
+      targetVelocityY = 0;
     }
 
     const acceleration = hasKeyboardInput ? PLAYER_ACCELERATION : PLAYER_DECELERATION;
     player.velocityX = approach(player.velocityX, targetVelocityX, acceleration * deltaSeconds);
     player.velocityY = approach(player.velocityY, targetVelocityY, acceleration * deltaSeconds);
     sentryBlocked = false;
+    let collisionType = null;
 
-    const nextX = clamp(player.x + player.velocityX * deltaSeconds, PLAYER_MIN_X, PLAYER_MAX_X);
+    const proposedX = player.x + player.velocityX * deltaSeconds;
+    const nextX = clamp(proposedX, PLAYER_MIN_X, PLAYER_MAX_X);
+    if (proposedX < PLAYER_MIN_X || proposedX > PLAYER_MAX_X) collisionType = "wall";
     if (nextX !== player.x) {
       const collision = collisionAt(nextX, player.y);
-      if (collision) sentryBlocked = collision === "sentry";
-      else player.x = nextX;
+      if (collision) {
+        collisionType = collisionType || collision;
+        sentryBlocked = collision === "sentry";
+      } else {
+        player.x = nextX;
+      }
     }
 
-    const nextY = clamp(player.y + player.velocityY * deltaSeconds, PLAYER_MIN_Y, PLAYER_MAX_Y);
+    const proposedY = player.y + player.velocityY * deltaSeconds;
+    const nextY = clamp(proposedY, PLAYER_MIN_Y, PLAYER_MAX_Y);
+    if (proposedY < PLAYER_MIN_Y || proposedY > PLAYER_MAX_Y) collisionType = collisionType || "wall";
     if (nextY !== player.y) {
       const collision = collisionAt(player.x, nextY);
-      if (collision) sentryBlocked = sentryBlocked || collision === "sentry";
-      else player.y = nextY;
+      if (collision) {
+        collisionType = collisionType || collision;
+        sentryBlocked = sentryBlocked || collision === "sentry";
+      } else {
+        player.y = nextY;
+      }
     }
 
     const moved = player.x !== previousX || player.y !== previousY;
@@ -1452,6 +1625,13 @@
         player.velocityY = 0;
       }
     }
+
+    if (collisionType) {
+      lastPlayerCollisionType = collisionType;
+      collisionStatusUntil = performance.now() + 420;
+    }
+    if (collisionType && collisionType !== previousCollisionType) playFeedback("collision");
+    previousCollisionType = collisionType;
 
     if (directionX !== 0) player.facing = directionX;
     else if (Math.abs(player.velocityX) > 1) player.facing = Math.sign(player.velocityX);
@@ -1614,6 +1794,14 @@
     context.beginPath();
     context.arc(prism.x, prism.y, selected ? 28 : 23, 0, Math.PI * 2);
     context.stroke();
+    if (prismIndex === prismFeedbackIndex && time < prismFeedbackUntil) {
+      const progress = 1 - (prismFeedbackUntil - time) / 360;
+      context.strokeStyle = `rgba(255, 218, 153, ${1 - progress})`;
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(prism.x, prism.y, 31 + progress * 18, 0, Math.PI * 2);
+      context.stroke();
+    }
     context.fillStyle = "#252927";
     context.beginPath();
     context.arc(prism.x, prism.y, 8, 0, Math.PI * 2);
@@ -2049,11 +2237,17 @@
 
   function setOpticStatus(message, isAligned, isRouteSafe) {
     if (beamAligned === isAligned && opticStatus.textContent === message) return;
+    const discovered = isAligned && !beamAligned;
     beamAligned = isAligned;
     opticStatus.textContent = message;
     opticStatus.classList.toggle("is-aligned", isRouteSafe);
     opticStatus.classList.toggle("is-blocked", !isAligned);
     opticStatus.classList.toggle("is-warning", isAligned && !isRouteSafe);
+    if (discovered) {
+      playFeedback("discovery");
+      prismPanel.classList.add("is-discovered");
+      window.setTimeout(() => prismPanel.classList.remove("is-discovered"), 950);
+    }
   }
 
   function drawPeriscope(time) {
@@ -2159,6 +2353,14 @@
     updatePrismControls();
   }
 
+  function recordPrismRotation(index) {
+    prismFeedbackIndex = index;
+    prismFeedbackUntil = performance.now() + 360;
+    playFeedback("rotation");
+    prismButtons[index].classList.add("is-rotating");
+    window.setTimeout(() => prismButtons[index].classList.remove("is-rotating"), 300);
+  }
+
   function rotateSelectedPrism(direction) {
     const prism = activePrisms()[selectedPrism];
     if (!prism) return;
@@ -2166,6 +2368,7 @@
     if (selectedLevel === "bellows") tutorialRotatedPrism = true;
     registerPlayerAction();
     updatePrismControls();
+    recordPrismRotation(selectedPrism);
   }
 
   function canvasPoint(event) {
@@ -2330,6 +2533,7 @@
       drawPeriscope(time);
       drawMovableObjects();
       updateTutorial();
+      updateGameHud();
       drawTutorialExit(time);
       drawMoveTarget(time);
       drawPlayer(time, player.isMoving);
@@ -2353,11 +2557,18 @@
   }
 
   function startGame() {
+    activateAudio();
     const level = levels[selectedLevel];
     clearPlayerInput();
     resetSentries();
     levelFailed = false;
+    lastPlayerCollisionType = null;
+    previousCollisionType = null;
+    collisionStatusUntil = 0;
+    prismFeedbackIndex = -1;
+    prismFeedbackUntil = 0;
     failureOverlay.hidden = true;
+    gameScreen.classList.remove("is-level-complete");
     resetDraftHazards();
     gravityDirectionIndex = 0;
     actionsSinceGravityShift = 0;
@@ -2414,6 +2625,7 @@
     menuScreen.hidden = true;
     gameScreen.hidden = false;
     updateTutorialPanel();
+    updateGameHud();
     button.focus();
   }
 
@@ -2455,6 +2667,7 @@
   for (const levelButton of levelButtons) {
     levelButton.addEventListener("click", () => selectLevel(levelButton.dataset.level));
   }
+  soundToggle.addEventListener("click", toggleSound);
   for (const prismButton of prismButtons) {
     prismButton.addEventListener("click", () => selectPrism(Number(prismButton.dataset.prism)));
   }
@@ -2518,6 +2731,7 @@
       if (event.type === "pointerup" &&
           Math.abs(PRISMS[activePrismDrag.index].angle - activePrismDrag.initialAngle) > .001) {
         registerPlayerAction();
+        recordPrismRotation(activePrismDrag.index);
       }
       activePrismDrag = null;
       canvas.style.cursor = "default";
@@ -2566,6 +2780,7 @@
   window.addEventListener("keyup", (event) => heldKeys.delete(event.code));
   window.addEventListener("blur", clearPlayerInput);
   window.addEventListener("resize", resizeCanvas);
+  updateSoundToggle();
   createEmbers();
   resizeCanvas();
 })();

@@ -70,7 +70,7 @@
           <div class="scene-heading">
             <span class="eyebrow">THE OLD FOUNDRY <span>·</span> <span id="level-depth">LEVEL 01</span></span>
             <h2 id="level-title">The Bellows Room</h2>
-            <p id="level-description">Turn both prisms to reveal the safe passage through the room.</p>
+            <p id="level-description" aria-live="polite">OBJECTIVE · Turn both prisms to reveal the safe passage through the room.</p>
           </div>
 
           <aside class="tutorial-panel" id="tutorial-panel" aria-label="Level 1 tutorial" aria-live="polite" hidden>
@@ -133,6 +133,7 @@
 
           <div class="scene-footer">
             <span class="coordinate">41° 02' N <span>·</span> 73° 38' W</span>
+            <span class="player-status is-clear" id="player-status" role="status" aria-live="off">PLAYER · READY</span>
             <span class="sound-note">ARROWS / WASD <span>·</span> CLICK TO MOVE</span>
           </div>
 
@@ -146,6 +147,7 @@
               <span class="bellows-copy"><strong>STOKE THE FIRE</strong><small>CLICK OR PRESS SPACE</small></span>
               <span class="bellows-key" aria-hidden="true">␣</span>
             </button>
+            <button class="sound-toggle" id="sound-toggle" type="button" aria-pressed="true" aria-label="Mute sound effects">SOUND ON</button>
             <button class="back-button" id="back-button" type="button">← MENU</button>
           </div>
 
@@ -176,6 +178,7 @@
               <div><span class="control-key">GRAVITY</span><span>Every fifth gameplay action shifts gravity through down, left, up, and right; you and loose iron chunks drift with it.</span></div>
               <div><span class="control-key">CHARCOAL DRAFTS</span><span>Advanced levels alternate timed warning, active, and dormant phases. Read the countdowns and changing route colors; an ignition flare gives a brief chance to move clear.</span></div>
               <div><span class="control-key">GOAL</span><span>Guide the beam into the lens to reveal the corridors.</span></div>
+              <div><span class="control-key">SOUND</span><span>Use the Sound button to mute or enable arcade feedback.</span></div>
               <div><span class="control-key">SPACE</span><span>Pump the bellows while inside a level.</span></div>
               <div><span class="control-key">CLICK</span><span>Operate buttons or stoke the bellows.</span></div>
               <div><span class="control-key">ESC</span><span>Close this field guide.</span></div>
