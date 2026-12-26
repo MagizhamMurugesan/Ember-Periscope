@@ -16,6 +16,10 @@
   const SENTRY_COLLISION_RADIUS = 30;
   const ACTIONS_PER_GRAVITY_SHIFT = 5;
   const GRAVITY_DRIFT_SPEED = 32;
+  const GRAVITY_SHIFT_DURATION = 320;
+  const MOVABLE_OBJECT_GRAVITY = 700;
+  const MOVABLE_OBJECT_DRAG = 2.4;
+  const MOVABLE_OBJECT_MAX_SPEED = 210;
   const GRAVITY_DIRECTIONS = [
     { label: "DOWN", arrow: "↓", x: 0, y: 1 },
     { label: "LEFT", arrow: "←", x: -1, y: 0 },
@@ -30,6 +34,12 @@
     { left: 464, top: 436, right: 738, bottom: 532 },
     { left: 759, top: 190, right: 1092, bottom: 493 }
   ];
+  const MOVABLE_OBJECTS = [
+    { x: 520, y: 570, halfSize: 13, velocityX: 0, velocityY: 0, rotation: -.08, tint: "#9b7856" },
+    { x: 900, y: 570, halfSize: 13, velocityX: 0, velocityY: 0, rotation: .12, tint: "#b08a5f" }
+  ];
+  const MOVABLE_OBJECT_STARTS = MOVABLE_OBJECTS.map(({ x, y, rotation }) => ({ x, y, rotation }));
+  const MOVABLE_OBJECT_BOUNDS = { left: 24, right: WIDTH - 24, top: 96, bottom: HEIGHT - 18 };
   const SENTRIES = [
     { x: 350, minX: 160, maxX: 390, speed: 54, direction: 1, y: PLAYER_GROUND_Y, range: 135, detecting: false, phase: 0 },
     { x: 760, minX: 680, maxX: 900, speed: 58, direction: 1, y: PLAYER_GROUND_Y, range: 125, detecting: false, phase: 2 }
@@ -160,6 +170,12 @@
   let levelCompleted = false;
   let gravityDirectionIndex = 0;
   let actionsSinceGravityShift = 0;
+  let gravityAngle = Math.PI / 2;
+  let gravityStartAngle = Math.PI / 2;
+  let gravityTargetAngle = Math.PI / 2;
+  let gravityTransitionElapsed = GRAVITY_SHIFT_DURATION;
+  let gravityVectorX = 0;
+  let gravityVectorY = 1;
   const player = {
     x: 700,
     y: PLAYER_GROUND_Y,
@@ -203,12 +219,35 @@
     gravityProgressFill.style.width = `${actionsSinceGravityShift / ACTIONS_PER_GRAVITY_SHIFT * 100}%`;
   }
 
+  function updateGravity(delta) {
+    if (gravityTransitionElapsed < GRAVITY_SHIFT_DURATION) {
+      gravityTransitionElapsed = Math.min(gravityTransitionElapsed + delta, GRAVITY_SHIFT_DURATION);
+      const progress = gravityTransitionElapsed / GRAVITY_SHIFT_DURATION;
+      const easedProgress = progress * progress * (3 - 2 * progress);
+      gravityAngle = gravityStartAngle + (gravityTargetAngle - gravityStartAngle) * easedProgress;
+    } else {
+      gravityAngle = gravityTargetAngle;
+    }
+
+    if (gravityTransitionElapsed >= GRAVITY_SHIFT_DURATION) {
+      const direction = GRAVITY_DIRECTIONS[gravityDirectionIndex];
+      gravityVectorX = direction.x;
+      gravityVectorY = direction.y;
+    } else {
+      gravityVectorX = Math.cos(gravityAngle);
+      gravityVectorY = Math.sin(gravityAngle);
+    }
+  }
+
   function registerPlayerAction() {
     if (gameScreen.hidden || levelCompleted) return;
     actionsSinceGravityShift++;
     if (actionsSinceGravityShift === ACTIONS_PER_GRAVITY_SHIFT) {
       actionsSinceGravityShift = 0;
       gravityDirectionIndex = (gravityDirectionIndex + 1) % GRAVITY_DIRECTIONS.length;
+      gravityStartAngle = gravityAngle;
+      gravityTargetAngle += Math.PI / 2;
+      gravityTransitionElapsed = 0;
       gravityPanel.classList.add("is-shifting");
       window.setTimeout(() => gravityPanel.classList.remove("is-shifting"), 300);
     }
@@ -483,6 +522,51 @@
     context.fillRect(552, 539, 105, 8);
   }
 
+  function drawMovableObjects() {
+    for (const object of MOVABLE_OBJECTS) {
+      const size = object.halfSize;
+      context.save();
+      context.translate(object.x, object.y);
+      context.rotate(object.rotation);
+      context.shadowColor = "rgba(228, 119, 62, .28)";
+      context.shadowBlur = 12;
+
+      const metal = context.createLinearGradient(-size, -size, size, size);
+      metal.addColorStop(0, "#77756e");
+      metal.addColorStop(.42, object.tint);
+      metal.addColorStop(1, "#292d2b");
+      context.fillStyle = metal;
+      context.beginPath();
+      context.moveTo(-size + 4, -size);
+      context.lineTo(size - 5, -size + 1);
+      context.lineTo(size, -size + 5);
+      context.lineTo(size - 1, size - 5);
+      context.lineTo(size - 5, size);
+      context.lineTo(-size + 5, size - 1);
+      context.lineTo(-size, size - 5);
+      context.closePath();
+      context.fill();
+      context.shadowBlur = 0;
+      context.strokeStyle = "rgba(216, 187, 142, .62)";
+      context.lineWidth = 1;
+      context.stroke();
+
+      context.beginPath();
+      context.moveTo(-size * .55, -size * .18);
+      context.lineTo(size * .36, -size * .18);
+      context.strokeStyle = "rgba(246, 184, 112, .68)";
+      context.lineWidth = 1.5;
+      context.stroke();
+      context.fillStyle = "#d5a36d";
+      for (const boltX of [-size + 4, size - 4]) {
+        context.beginPath();
+        context.arc(boltX, size - 4, 1.5, 0, Math.PI * 2);
+        context.fill();
+      }
+      context.restore();
+    }
+  }
+
   function drawLimb(startX, startY, endX, endY, color, outlineWidth, width) {
     context.lineCap = "round";
     context.lineJoin = "round";
@@ -668,11 +752,83 @@
     return Math.hypot(x - closestX, y - closestY) < radius;
   }
 
+  function movableObjectRect(object, x = object.x, y = object.y) {
+    return {
+      left: x - object.halfSize,
+      top: y - object.halfSize,
+      right: x + object.halfSize,
+      bottom: y + object.halfSize
+    };
+  }
+
   function collisionAt(x, y) {
     if (x < PLAYER_MIN_X || x > PLAYER_MAX_X || y < PLAYER_MIN_Y || y > PLAYER_MAX_Y) return "wall";
     if (ENVIRONMENT_OBSTACLES.some((rect) => circleIntersectsRect(x, y, PLAYER_RADIUS, rect))) return "environment";
+    if (MOVABLE_OBJECTS.some((object) => circleIntersectsRect(x, y, PLAYER_RADIUS, movableObjectRect(object)))) return "object";
     if (overlapsSentry(x, y)) return "sentry";
     return null;
+  }
+
+  function canMoveObject(object, x, y) {
+    const halfSize = object.halfSize;
+    if (x - halfSize < MOVABLE_OBJECT_BOUNDS.left ||
+        x + halfSize > MOVABLE_OBJECT_BOUNDS.right ||
+        y - halfSize < MOVABLE_OBJECT_BOUNDS.top ||
+        y + halfSize > MOVABLE_OBJECT_BOUNDS.bottom) return false;
+    if (ENVIRONMENT_OBSTACLES.some((rect) =>
+      x + halfSize > rect.left && x - halfSize < rect.right &&
+      y + halfSize > rect.top && y - halfSize < rect.bottom
+    )) return false;
+    if (circleIntersectsRect(player.x, player.y, PLAYER_RADIUS, movableObjectRect(object, x, y))) return false;
+    if (activeSentries().some((sentry) =>
+      Math.abs(x - sentry.x) < halfSize + 16 && Math.abs(y - sentry.y) < halfSize + 14
+    )) return false;
+    return !MOVABLE_OBJECTS.some((other) =>
+      other !== object &&
+      Math.abs(x - other.x) < halfSize + other.halfSize &&
+      Math.abs(y - other.y) < halfSize + other.halfSize
+    );
+  }
+
+  function updateMovableObjects(delta) {
+    const deltaSeconds = delta / 1000;
+    const damping = Math.exp(-MOVABLE_OBJECT_DRAG * deltaSeconds);
+    for (const object of MOVABLE_OBJECTS) {
+      object.velocityX = (object.velocityX + gravityVectorX * MOVABLE_OBJECT_GRAVITY * deltaSeconds) * damping;
+      object.velocityY = (object.velocityY + gravityVectorY * MOVABLE_OBJECT_GRAVITY * deltaSeconds) * damping;
+      const speed = Math.hypot(object.velocityX, object.velocityY);
+      if (speed > MOVABLE_OBJECT_MAX_SPEED) {
+        const ratio = MOVABLE_OBJECT_MAX_SPEED / speed;
+        object.velocityX *= ratio;
+        object.velocityY *= ratio;
+      }
+
+      const proposedX = object.x + object.velocityX * deltaSeconds;
+      const nextX = clamp(
+        proposedX,
+        MOVABLE_OBJECT_BOUNDS.left + object.halfSize,
+        MOVABLE_OBJECT_BOUNDS.right - object.halfSize
+      );
+      if (nextX !== object.x) {
+        if (canMoveObject(object, nextX, object.y)) object.x = nextX;
+        else object.velocityX = 0;
+      }
+      if (nextX !== proposedX) object.velocityX = 0;
+
+      const proposedY = object.y + object.velocityY * deltaSeconds;
+      const nextY = clamp(
+        proposedY,
+        MOVABLE_OBJECT_BOUNDS.top + object.halfSize,
+        MOVABLE_OBJECT_BOUNDS.bottom - object.halfSize
+      );
+      if (nextY !== object.y) {
+        if (canMoveObject(object, object.x, nextY)) object.y = nextY;
+        else object.velocityY = 0;
+      }
+      if (nextY !== proposedY) object.velocityY = 0;
+
+      object.rotation += (object.velocityX - object.velocityY) * deltaSeconds * .003;
+    }
   }
 
   function updateSentries(delta) {
@@ -852,14 +1008,13 @@
     const directionY = Number(down) - Number(up);
     const hasKeyboardInput = directionX !== 0 || directionY !== 0;
     const magnitude = Math.hypot(directionX, directionY) || 1;
-    const gravity = GRAVITY_DIRECTIONS[gravityDirectionIndex];
     let targetVelocityX = directionX / magnitude * PLAYER_SPEED;
     let targetVelocityY = directionY / magnitude * PLAYER_SPEED;
     const deltaSeconds = delta / 1000;
 
     if (hasKeyboardInput) {
-      targetVelocityX += gravity.x * GRAVITY_DRIFT_SPEED;
-      targetVelocityY += gravity.y * GRAVITY_DRIFT_SPEED;
+      targetVelocityX += gravityVectorX * GRAVITY_DRIFT_SPEED;
+      targetVelocityY += gravityVectorY * GRAVITY_DRIFT_SPEED;
     } else if (mouseTarget) {
       const targetX = mouseTarget.x - player.x;
       const targetY = mouseTarget.y - player.y;
@@ -880,8 +1035,8 @@
         targetVelocityY = targetY / targetDistance * targetSpeed;
       }
     } else {
-      targetVelocityX = gravity.x * GRAVITY_DRIFT_SPEED;
-      targetVelocityY = gravity.y * GRAVITY_DRIFT_SPEED;
+      targetVelocityX = gravityVectorX * GRAVITY_DRIFT_SPEED;
+      targetVelocityY = gravityVectorY * GRAVITY_DRIFT_SPEED;
     }
 
     const acceleration = hasKeyboardInput ? PLAYER_ACCELERATION : PLAYER_DECELERATION;
@@ -1709,8 +1864,10 @@
     drawAmbient(time);
     if (!gameScreen.hidden) {
       if (!levelCompleted) {
+        updateGravity(delta);
         updateSentries(delta);
         updatePlayer(delta);
+        updateMovableObjects(delta);
         updateSentryState();
       }
       drawHiddenCorridors(time);
@@ -1721,6 +1878,7 @@
       drawCorridorRoutes(time);
       drawSentries();
       drawPeriscope(time);
+      drawMovableObjects();
       updateTutorial();
       drawTutorialExit(time);
       drawMoveTarget(time);
@@ -1749,6 +1907,20 @@
     clearPlayerInput();
     gravityDirectionIndex = 0;
     actionsSinceGravityShift = 0;
+    gravityAngle = Math.PI / 2;
+    gravityStartAngle = Math.PI / 2;
+    gravityTargetAngle = Math.PI / 2;
+    gravityTransitionElapsed = GRAVITY_SHIFT_DURATION;
+    gravityVectorX = 0;
+    gravityVectorY = 1;
+    MOVABLE_OBJECTS.forEach((object, index) => {
+      const start = MOVABLE_OBJECT_STARTS[index];
+      object.x = start.x;
+      object.y = start.y;
+      object.velocityX = 0;
+      object.velocityY = 0;
+      object.rotation = start.rotation;
+    });
     gravityPanel.classList.remove("is-shifting");
     updateGravityHud();
     corridorsRevealed = false;

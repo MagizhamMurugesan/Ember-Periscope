@@ -14,7 +14,7 @@ Open `index.html` in a modern browser. No build step or dependencies are require
 - Open **Controls** for the in-game keyboard and mouse controls.
 - Move smoothly around the forge with the **Arrow keys** or **W/A/S/D**; move into the upper lane to evade red sentry cones.
 - Click the floor to move toward a destination, or hold and drag to steer. A marker shows the current destination; click/drag on a prism to keep adjusting it.
-- Each five gameplay actions (movement inputs, prism rotations, or bellows strokes) rotate gravity 90° clockwise. The gravity HUD shows its direction and actions remaining; gravity also nudges player movement.
+- Each five gameplay actions (movement inputs, prism rotations, or bellows strokes) rotate gravity 90° clockwise through down, left, up, and right. The HUD shows the direction and action count; gravity shifts ease smoothly, nudge player movement, and move the loose iron chunks around the room.
 - The room boundaries, bellows, anvil, furnace, and sentries block movement. Sentries turn away rather than walking through the player.
 - Select prism stalks with **1/2** and rotate with **Q/E**, or click and drag a stalk.
 - Watch the sentries' dashed patrol rails, direction markers, and red detection cones. Sentries physically block the player, and the status display warns when you are detected or when a patrol is watching the safe passage.
