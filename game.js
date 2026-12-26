@@ -5,6 +5,19 @@
   const HEIGHT = 675;
   const canvas = document.getElementById("game-canvas");
   const context = canvas.getContext("2d");
+  const menuScreen = document.getElementById("main-menu");
+  const gameScreen = document.getElementById("game-screen");
+  const playButton = document.getElementById("play-button");
+  const controlsButton = document.getElementById("controls-button");
+  const controlsDialog = document.getElementById("controls-dialog");
+  const closeControlsButton = document.getElementById("close-controls");
+  const doneControlsButton = document.getElementById("done-controls");
+  const backButton = document.getElementById("back-button");
+  const levelTitle = document.getElementById("level-title");
+  const levelDescription = document.getElementById("level-description");
+  const levelDepth = document.getElementById("level-depth");
+  const selectedLevelLabel = document.getElementById("selected-level-label");
+  const levelButtons = [...document.querySelectorAll(".level-card")];
   const button = document.getElementById("bellows-button");
   const heatValue = document.getElementById("heat-value");
   const heatFill = document.getElementById("heat-fill");
@@ -16,6 +29,29 @@
   let bellowsPulse = 0;
   let lastTime = 0;
   let particles = [];
+  let embers = [];
+  let selectedLevel = "bellows";
+
+  const levels = {
+    bellows: {
+      label: "01 / THE BELLOWS ROOM",
+      title: "The Bellows Room",
+      depth: "DEPTH 03",
+      description: "Keep the heart of the forge alive."
+    },
+    anvil: {
+      label: "02 / THE ANVIL CHAMBER",
+      title: "The Anvil Chamber",
+      depth: "DEPTH 05",
+      description: "Strike true. Let the old iron sing."
+    },
+    cinder: {
+      label: "03 / THE CINDER VAULT",
+      title: "The Cinder Vault",
+      depth: "DEPTH 09",
+      description: "Follow the emberlight into the deep."
+    }
+  };
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -357,6 +393,41 @@
     context.globalAlpha = 1;
   }
 
+  function createEmbers() {
+    embers = Array.from({ length: 72 }, () => ({
+      x: Math.random() * WIDTH,
+      y: Math.random() * HEIGHT,
+      speed: .012 + Math.random() * .035,
+      drift: 5 + Math.random() * 18,
+      radius: .7 + Math.random() * 1.8,
+      phase: Math.random() * Math.PI * 2
+    }));
+  }
+
+  function drawEmbers(delta, time) {
+    context.save();
+    for (const ember of embers) {
+      ember.y -= ember.speed * delta;
+      ember.x += Math.sin(time * .0007 + ember.phase) * ember.drift * delta / 1000;
+      if (ember.y < -8) {
+        ember.y = HEIGHT + Math.random() * 35;
+        ember.x = Math.random() * WIDTH;
+      }
+      if (ember.x < -5) ember.x = WIDTH + 5;
+      if (ember.x > WIDTH + 5) ember.x = -5;
+
+      const shimmer = .28 + (Math.sin(time * .002 + ember.phase) + 1) * .24;
+      context.globalAlpha = shimmer;
+      context.fillStyle = "#ffae67";
+      context.shadowColor = "#e96b38";
+      context.shadowBlur = ember.radius * 5;
+      context.beginPath();
+      context.arc(ember.x, ember.y, ember.radius, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
+  }
+
   function draw(time) {
     if (!context) return;
     const delta = lastTime ? Math.min(time - lastTime, 50) : 16;
@@ -368,8 +439,47 @@
     drawBellows(time);
     drawAnvil();
     drawSparks(delta);
+    drawEmbers(delta, time);
     bellowsPulse = Math.max(0, bellowsPulse - delta / 750);
     window.requestAnimationFrame(draw);
+  }
+
+  function selectLevel(levelId) {
+    const level = levels[levelId];
+    if (!level) return;
+    selectedLevel = levelId;
+    selectedLevelLabel.textContent = level.label;
+    for (const levelButton of levelButtons) {
+      const isSelected = levelButton.dataset.level === levelId;
+      levelButton.classList.toggle("is-selected", isSelected);
+      levelButton.setAttribute("aria-pressed", String(isSelected));
+    }
+  }
+
+  function startGame() {
+    const level = levels[selectedLevel];
+    levelTitle.textContent = level.title;
+    levelDescription.textContent = level.description;
+    levelDepth.textContent = level.depth;
+    menuScreen.hidden = true;
+    gameScreen.hidden = false;
+    button.focus();
+  }
+
+  function returnToMenu() {
+    gameScreen.hidden = true;
+    menuScreen.hidden = false;
+    playButton.focus();
+  }
+
+  function openControls() {
+    controlsDialog.hidden = false;
+    closeControlsButton.focus();
+  }
+
+  function closeControls() {
+    controlsDialog.hidden = true;
+    controlsButton.focus();
   }
 
   function stoke() {
@@ -384,15 +494,30 @@
     window.setTimeout(() => button.classList.remove("is-active"), 140);
   }
 
+  for (const levelButton of levelButtons) {
+    levelButton.addEventListener("click", () => selectLevel(levelButton.dataset.level));
+  }
+  playButton.addEventListener("click", startGame);
+  controlsButton.addEventListener("click", openControls);
+  closeControlsButton.addEventListener("click", closeControls);
+  doneControlsButton.addEventListener("click", closeControls);
+  backButton.addEventListener("click", returnToMenu);
+  controlsDialog.addEventListener("click", (event) => {
+    if (event.target === controlsDialog) closeControls();
+  });
   button.addEventListener("click", stoke);
   window.addEventListener("keydown", (event) => {
-    if (event.code === "Space" &&
-        !(event.target instanceof HTMLButtonElement) &&
-        !event.repeat) {
+    if (event.code === "Escape" && !controlsDialog.hidden) {
+      closeControls();
+      return;
+    }
+    if (event.code === "Space" && !gameScreen.hidden && controlsDialog.hidden &&
+        !(event.target instanceof HTMLButtonElement) && !event.repeat) {
       event.preventDefault();
       stoke();
     }
   });
   window.addEventListener("resize", resizeCanvas);
+  createEmbers();
   resizeCanvas();
 })();

@@ -4,58 +4,121 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#111313">
-    <meta name="description" content="A quiet moment in the Ember Periscope forge.">
-    <title>Ember Periscope — The Bellows Room</title>
+    <meta name="description" content="Descend into the Ember Periscope, an atmospheric arcade adventure beneath the old foundry.">
+    <title>Ember Periscope — The Old Foundry</title>
     <link rel="stylesheet" href="styles.css">
     <script src="game.js" defer></script>
   </head>
   <body>
     <main class="game-shell">
       <header class="topbar">
-        <a class="wordmark" href="#" aria-label="Ember Periscope home">
+        <a class="wordmark" href="#main-menu" aria-label="Ember Periscope main menu">
           <span class="brand-mark" aria-hidden="true"></span>
           <span>EMBER <span class="wordmark-light">PERISCOPE</span></span>
         </a>
-        <div class="chapter-label"><span class="status-dot"></span> FIELD NOTE 01 <span class="chapter-divider">/</span> THE BELLOWS ROOM</div>
+        <div class="chapter-label"><span class="status-dot"></span> AN ARCADE ADVENTURE</div>
         <div class="topbar-meta">A FORGE BELOW THE SURFACE</div>
       </header>
 
-      <section class="viewport" aria-label="The bellows room">
-        <canvas id="game-canvas" aria-label="An atmospheric blacksmith's forge. Press the bellows to stoke the fire.">
+      <section class="viewport" aria-label="Ember Periscope game">
+        <canvas id="game-canvas" aria-hidden="true">
           Your browser does not support HTML Canvas.
         </canvas>
 
-        <div class="scene-heading">
-          <span class="eyebrow">THE OLD FOUNDRY <span>·</span> DEPTH 03</span>
-          <h1>The Bellows Room</h1>
-          <p>Keep the heart of the forge alive.</p>
-        </div>
-
-        <div class="heat-panel" aria-live="polite">
-          <div class="heat-copy">
-            <span class="eyebrow">FORGE TEMPERATURE</span>
-            <span class="heat-reading"><span id="heat-value">68</span><span class="degrees">°</span><span class="heat-unit">C</span></span>
+        <div class="menu-screen" id="main-menu">
+          <div class="menu-hero">
+            <div class="menu-kicker"><span class="kicker-line"></span> THE OLD FOUNDRY · AN ARCADE ADVENTURE</div>
+            <h1 class="game-title">EMBER<br><span>PERISCOPE</span></h1>
+            <p class="game-description">Descend beneath the old foundry. Stoke forgotten fires, master the forge, and follow the emberlight into the deep.</p>
+            <div class="menu-actions">
+              <button class="menu-button primary-button" id="play-button" type="button">
+                <span>PLAY</span><span class="button-arrow" aria-hidden="true">→</span>
+              </button>
+              <button class="menu-button secondary-button" id="controls-button" type="button">
+                <span class="button-glyph" aria-hidden="true">⌘</span> CONTROLS
+              </button>
+            </div>
           </div>
-          <div class="heat-track" role="progressbar" aria-label="Forge heat" aria-valuemin="0" aria-valuemax="100" aria-valuenow="68">
-            <span class="heat-fill" id="heat-fill"></span>
+
+          <section class="level-select" aria-labelledby="level-heading">
+            <div class="level-heading-row">
+              <h2 id="level-heading">SELECT YOUR DESCENT</h2>
+              <span id="selected-level-label">01 / THE BELLOWS ROOM</span>
+            </div>
+            <div class="level-grid" role="group" aria-label="Choose a level">
+              <button class="level-card is-selected" type="button" data-level="bellows" aria-pressed="true">
+                <span class="level-number">01</span>
+                <span class="level-copy"><strong>THE BELLOWS ROOM</strong><small>KEEP THE HEARTH ALIVE</small></span>
+                <span class="level-chevron" aria-hidden="true">↗</span>
+              </button>
+              <button class="level-card" type="button" data-level="anvil" aria-pressed="false">
+                <span class="level-number">02</span>
+                <span class="level-copy"><strong>THE ANVIL CHAMBER</strong><small>IRON REMEMBERS</small></span>
+                <span class="level-chevron" aria-hidden="true">↗</span>
+              </button>
+              <button class="level-card" type="button" data-level="cinder" aria-pressed="false">
+                <span class="level-number">03</span>
+                <span class="level-copy"><strong>THE CINDER VAULT</strong><small>FOLLOW THE EMBERLIGHT</small></span>
+                <span class="level-chevron" aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </section>
+          <span class="menu-version">EST. BELOW THE SURFACE <span>·</span> 41° 02' N</span>
+        </div>
+
+        <section class="game-screen" id="game-screen" aria-label="Forge level" hidden>
+          <div class="scene-heading">
+            <span class="eyebrow">THE OLD FOUNDRY <span>·</span> <span id="level-depth">DEPTH 03</span></span>
+            <h2 id="level-title">The Bellows Room</h2>
+            <p id="level-description">Keep the heart of the forge alive.</p>
           </div>
-          <span class="heat-caption" id="heat-caption">BANKED COALS</span>
-        </div>
 
-        <div class="scene-footer">
-          <span class="coordinate">41° 02' N <span>·</span> 73° 38' W</span>
-          <span class="sound-note"><span class="sound-wave" aria-hidden="true">)))</span> LOW FIRE · STEADY DRAFT</span>
-        </div>
+          <div class="heat-panel" aria-live="polite">
+            <div class="heat-copy">
+              <span class="eyebrow">FORGE TEMPERATURE</span>
+              <span class="heat-reading"><span id="heat-value">68</span><span class="degrees">°</span><span class="heat-unit">C</span></span>
+            </div>
+            <div class="heat-track" role="progressbar" aria-label="Forge heat" aria-valuemin="0" aria-valuemax="100" aria-valuenow="68">
+              <span class="heat-fill" id="heat-fill"></span>
+            </div>
+            <span class="heat-caption" id="heat-caption">BANKED COALS</span>
+          </div>
 
-        <button class="bellows-control" id="bellows-button" type="button" aria-label="Pump the bellows">
-          <span class="bellows-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path d="M4 17h16M6 17l2-8h8l2 8M9 9l3-4 3 4M12 5v8m-3 0h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </span>
-          <span class="bellows-copy"><strong>STOKE THE FIRE</strong><small>CLICK OR PRESS SPACE</small></span>
-          <span class="bellows-key" aria-hidden="true">␣</span>
-        </button>
+          <div class="scene-footer">
+            <span class="coordinate">41° 02' N <span>·</span> 73° 38' W</span>
+            <span class="sound-note"><span class="sound-wave" aria-hidden="true">)))</span> LOW FIRE · STEADY DRAFT</span>
+          </div>
+
+          <div class="game-actions">
+            <button class="bellows-control" id="bellows-button" type="button" aria-label="Pump the bellows">
+              <span class="bellows-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M4 17h16M6 17l2-8h8l2 8M9 9l3-4 3 4M12 5v8m-3 0h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <span class="bellows-copy"><strong>STOKE THE FIRE</strong><small>CLICK OR PRESS SPACE</small></span>
+              <span class="bellows-key" aria-hidden="true">␣</span>
+            </button>
+            <button class="back-button" id="back-button" type="button">← MENU</button>
+          </div>
+        </section>
+
+        <div class="modal-backdrop" id="controls-dialog" hidden>
+          <section class="controls-modal" role="dialog" aria-modal="true" aria-labelledby="controls-title" tabindex="-1">
+            <button class="modal-close" id="close-controls" type="button" aria-label="Close controls">×</button>
+            <span class="eyebrow">FIELD GUIDE · 01</span>
+            <h2 id="controls-title">Know the controls.</h2>
+            <p class="modal-intro">A steady hand keeps the old fire burning.</p>
+            <div class="control-list">
+              <div><span class="control-key">CLICK</span><span>Operate a menu button or stoke the bellows.</span></div>
+              <div><span class="control-key">SPACE</span><span>Pump the bellows while inside a level.</span></div>
+              <div><span class="control-key">ESC</span><span>Close this field guide.</span></div>
+            </div>
+            <button class="menu-button primary-button modal-done" id="done-controls" type="button">
+              <span>GOT IT</span><span class="button-arrow" aria-hidden="true">→</span>
+            </button>
+          </section>
+        </div>
       </section>
 
       <footer class="bottom-bar">
