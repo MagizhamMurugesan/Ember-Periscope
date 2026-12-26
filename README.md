@@ -10,6 +10,7 @@ Open `index.html` in a modern browser. No build step or dependencies are require
 
 - Choose one of the three descent entries, then select **Play**.
 - Level 1 is a single-screen bellows-room introduction with the two-prism periscope, one safe passage, static forge obstacles, and one sentry patrol. It has no active charcoal-draft hazards.
+- Advanced levels 2 and 3 add animated dying charcoal drafts. Their danger zones pulse a countdown before each current activates; touching an active current ends the run, with options to retry or return to the menu.
 - Follow the five-step Level 1 field guide: rotate the prisms, align the beam, verify the passage, evade the sentry, then enter the marked exit while the route is clear.
 - Open **Controls** for the in-game keyboard and mouse controls.
 - Move smoothly around the forge with the **Arrow keys** or **W/A/S/D**; move into the upper lane to evade red sentry cones.

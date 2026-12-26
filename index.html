@@ -141,6 +141,18 @@
             </button>
             <button class="back-button" id="back-button" type="button">← MENU</button>
           </div>
+
+          <div class="failure-overlay" id="failure-overlay" role="alertdialog" aria-modal="true" aria-labelledby="failure-title" aria-describedby="failure-cause" hidden>
+            <section class="failure-card">
+              <span class="failure-kicker">RUN ENDED · CHARCOAL DRAFT</span>
+              <h2 id="failure-title">The current caught you.</h2>
+              <p id="failure-cause" aria-live="assertive">You entered an active dying charcoal draft.</p>
+              <div class="failure-actions">
+                <button class="failure-button failure-retry" id="retry-button" type="button">RETRY RUN <span aria-hidden="true">↻</span></button>
+                <button class="failure-button failure-menu" id="failure-menu-button" type="button">RETURN TO MENU</button>
+              </div>
+            </section>
+          </div>
         </section>
 
         <div class="modal-backdrop" id="controls-dialog" hidden>
@@ -155,6 +167,7 @@
               <div><span class="control-key">Q / E</span><span>Rotate the selected prism.</span></div>
               <div><span class="control-key">MOUSE</span><span>Click the floor to move; hold-drag to steer or drag a prism to turn it.</span></div>
               <div><span class="control-key">GRAVITY</span><span>Every fifth gameplay action shifts gravity through down, left, up, and right; you and loose iron chunks drift with it.</span></div>
+              <div><span class="control-key">CHARCOAL DRAFTS</span><span>Advanced levels show a warning before each current becomes lethal. Stay clear while it glows red; entering an active draft ends the run.</span></div>
               <div><span class="control-key">GOAL</span><span>Guide the beam into the lens to reveal the corridors.</span></div>
               <div><span class="control-key">SPACE</span><span>Pump the bellows while inside a level.</span></div>
               <div><span class="control-key">CLICK</span><span>Operate buttons or stoke the bellows.</span></div>

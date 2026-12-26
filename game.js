@@ -20,6 +20,10 @@
   const MOVABLE_OBJECT_GRAVITY = 700;
   const MOVABLE_OBJECT_DRAG = 2.4;
   const MOVABLE_OBJECT_MAX_SPEED = 210;
+  const DRAFT_WARNING_DURATION = 2400;
+  const DRAFT_ACTIVE_DURATION = 3200;
+  const DRAFT_DORMANT_DURATION = 1800;
+  const DRAFT_CYCLE_DURATION = DRAFT_WARNING_DURATION + DRAFT_ACTIVE_DURATION + DRAFT_DORMANT_DURATION;
   const GRAVITY_DIRECTIONS = [
     { label: "DOWN", arrow: "↓", x: 0, y: 1 },
     { label: "LEFT", arrow: "←", x: -1, y: 0 },
@@ -82,6 +86,16 @@
   ];
   const LEVEL_ONE_SENTRIES = SENTRIES.slice(0, 1);
   const LEVEL_ONE_ROUTES = CORRIDOR_ROUTES.filter((route) => route.safe);
+  const DRAFT_CONFIGS = {
+    anvil: [
+      { name: "LOWER IRON RUN", x: 330, y: 575, radiusX: 112, radiusY: 25, angle: -.04, direction: 1, phaseOffset: 0 },
+      { name: "FURNACE RETURN", x: 985, y: 575, radiusX: 118, radiusY: 27, angle: .06, direction: -1, phaseOffset: 5800 }
+    ],
+    cinder: [
+      { name: "CINDER CROSSWIND", x: 500, y: 575, radiusX: 126, radiusY: 27, angle: -.08, direction: -1, phaseOffset: 0 },
+      { name: "EASTERN UPDRAFT", x: 900, y: 560, radiusX: 138, radiusY: 29, angle: .1, direction: 1, phaseOffset: 5800 }
+    ]
+  };
   const TUTORIAL_EXIT = { x: 165, y: 600, radius: 22 };
   const TUTORIAL_STEPS = [
     {
@@ -141,6 +155,10 @@
   const gravityActionCountLabel = document.getElementById("gravity-action-count");
   const gravityProgress = document.getElementById("gravity-progress");
   const gravityProgressFill = document.getElementById("gravity-progress-fill");
+  const failureOverlay = document.getElementById("failure-overlay");
+  const failureCause = document.getElementById("failure-cause");
+  const retryButton = document.getElementById("retry-button");
+  const failureMenuButton = document.getElementById("failure-menu-button");
 
   let pixelRatio = 1;
   let heat = 68;
@@ -168,6 +186,8 @@
   let tutorialLastPlayerPosition = null;
   let safePassageEntered = false;
   let levelCompleted = false;
+  let levelFailed = false;
+  let draftHazards = [];
   let gravityDirectionIndex = 0;
   let actionsSinceGravityShift = 0;
   let gravityAngle = Math.PI / 2;
@@ -197,19 +217,78 @@
       label: "02 / THE ANVIL CHAMBER",
       title: "The Anvil Chamber",
       depth: "DEPTH 05",
-      description: "Strike true. Let the old iron sing."
+      description: "Watch the draft warnings; cross each current only while it rests."
     },
     cinder: {
       label: "03 / THE CINDER VAULT",
       title: "The Cinder Vault",
       depth: "DEPTH 09",
-      description: "Follow the emberlight into the deep."
+      description: "Read the warning pulses and time your way through the charcoal currents."
     }
   };
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const unitPhase = (value) => ((value % 1) + 1) % 1;
   const activeSentries = () => selectedLevel === "bellows" ? LEVEL_ONE_SENTRIES : SENTRIES;
   const activeCorridorRoutes = () => selectedLevel === "bellows" ? LEVEL_ONE_ROUTES : CORRIDOR_ROUTES;
+
+  function resetDraftHazards() {
+    draftHazards = (DRAFT_CONFIGS[selectedLevel] || []).map((config) => ({
+      ...config,
+      elapsed: 0,
+      phase: "warning",
+      phaseElapsed: 0
+    }));
+  }
+
+  function updateDraftHazards(delta) {
+    for (const hazard of draftHazards) {
+      hazard.elapsed += delta;
+      const cycleElapsed = (hazard.elapsed + hazard.phaseOffset) % DRAFT_CYCLE_DURATION;
+      if (cycleElapsed < DRAFT_WARNING_DURATION) {
+        hazard.phase = "warning";
+        hazard.phaseElapsed = cycleElapsed;
+      } else if (cycleElapsed < DRAFT_WARNING_DURATION + DRAFT_ACTIVE_DURATION) {
+        hazard.phase = "active";
+        hazard.phaseElapsed = cycleElapsed - DRAFT_WARNING_DURATION;
+      } else {
+        hazard.phase = "dormant";
+        hazard.phaseElapsed = cycleElapsed - DRAFT_WARNING_DURATION - DRAFT_ACTIVE_DURATION;
+      }
+    }
+  }
+
+  function pointInDraftZone(x, y, hazard, margin = 0) {
+    const dx = x - hazard.x;
+    const dy = y - hazard.y;
+    const cosine = Math.cos(hazard.angle);
+    const sine = Math.sin(hazard.angle);
+    const localX = dx * cosine + dy * sine;
+    const localY = -dx * sine + dy * cosine;
+    const normalizedX = localX / (hazard.radiusX + margin);
+    const normalizedY = localY / (hazard.radiusY + margin);
+    return normalizedX * normalizedX + normalizedY * normalizedY <= 1;
+  }
+
+  function triggerDraftFailure(hazard) {
+    if (levelFailed || levelCompleted) return;
+    levelFailed = true;
+    failureCause.textContent = `${hazard.name} caught you in the dying charcoal current.`;
+    failureOverlay.hidden = false;
+    clearPlayerInput();
+    player.isMoving = false;
+    canvas.style.cursor = "default";
+    retryButton.focus();
+  }
+
+  function checkDraftContact() {
+    const hazard = draftHazards.find((candidate) =>
+      candidate.phase === "active" && pointInDraftZone(player.x, player.y, candidate, PLAYER_RADIUS)
+    );
+    if (!hazard) return false;
+    triggerDraftFailure(hazard);
+    return true;
+  }
 
   function updateGravityHud() {
     const gravity = GRAVITY_DIRECTIONS[gravityDirectionIndex];
@@ -240,7 +319,7 @@
   }
 
   function registerPlayerAction() {
-    if (gameScreen.hidden || levelCompleted) return;
+    if (gameScreen.hidden || levelCompleted || levelFailed) return;
     actionsSinceGravityShift++;
     if (actionsSinceGravityShift === ACTIONS_PER_GRAVITY_SHIFT) {
       actionsSinceGravityShift = 0;
@@ -520,6 +599,91 @@
     context.fillRect(577, 530, 55, 10);
     context.fillStyle = "#514a3e";
     context.fillRect(552, 539, 105, 8);
+  }
+
+  function drawDraftHazards(time) {
+    for (const hazard of draftHazards) {
+      const active = hazard.phase === "active";
+      const warning = hazard.phase === "warning";
+      const pulse = .5 + Math.sin(time * .008 + hazard.phaseOffset * .001) * .5;
+      context.save();
+      context.translate(hazard.x, hazard.y);
+      context.rotate(hazard.angle);
+
+      context.beginPath();
+      context.ellipse(0, 0, hazard.radiusX, hazard.radiusY, 0, 0, Math.PI * 2);
+      context.fillStyle = active
+        ? `rgba(132, 34, 24, ${.18 + pulse * .1})`
+        : warning
+          ? `rgba(193, 111, 54, ${.08 + pulse * .07})`
+          : "rgba(36, 32, 27, .12)";
+      context.fill();
+      context.setLineDash(active ? [5, 4] : warning ? [7, 4] : [3, 7]);
+      context.lineWidth = active ? 2 : 1.4;
+      context.strokeStyle = active
+        ? `rgba(255, 91, 62, ${.65 + pulse * .28})`
+        : warning
+          ? `rgba(241, 166, 83, ${.55 + pulse * .4})`
+          : "rgba(184, 88, 59, .28)";
+      context.stroke();
+      context.setLineDash([]);
+
+      if (active || warning) {
+        context.lineCap = "round";
+        for (let lane = -1; lane <= 1; lane++) {
+          const drift = Math.sin(time * .0014 + lane * 2.1 + hazard.phaseOffset) * hazard.radiusY * .18;
+          context.beginPath();
+          context.moveTo(-hazard.radiusX * .82, lane * hazard.radiusY * .34 + drift);
+          context.quadraticCurveTo(0, lane * hazard.radiusY * .2 - drift, hazard.radiusX * .82, lane * hazard.radiusY * .34 + drift);
+          context.strokeStyle = active ? "rgba(63, 67, 63, .34)" : "rgba(141, 98, 65, .2)";
+          context.lineWidth = hazard.radiusY * (active ? .55 : .4);
+          context.stroke();
+        }
+
+        const wispCount = active ? 9 : 5;
+        for (let index = 0; index < wispCount; index++) {
+          const progress = unitPhase(time * .00007 * hazard.direction + index / wispCount + hazard.phaseOffset * .0001);
+          const x = -hazard.radiusX + progress * hazard.radiusX * 2;
+          const y = Math.sin(time * .0012 + index * 2.3) * hazard.radiusY * .3;
+          const size = 8 + (Math.sin(time * .002 + index) + 1) * 5;
+          context.beginPath();
+          context.ellipse(x, y, size * 1.45, size, Math.sin(time * .0008 + index), 0, Math.PI * 2);
+          context.fillStyle = active
+            ? `rgba(${index % 2 ? "20, 23, 22" : "34, 36, 33"}, ${.27 + pulse * .13})`
+            : "rgba(56, 49, 41, .18)";
+          context.fill();
+        }
+      }
+
+      if (active) {
+        for (let index = 0; index < 11; index++) {
+          const progress = unitPhase(time * .00017 * hazard.direction + index * .173 + hazard.phaseOffset * .0001);
+          const x = -hazard.radiusX + progress * hazard.radiusX * 2;
+          const y = Math.sin(time * .002 + index * 2.7) * hazard.radiusY * .52;
+          const radius = 1.1 + (Math.sin(time * .004 + index) + 1) * .8;
+          context.fillStyle = index % 3 === 0 ? "#ffd078" : "#f0783e";
+          context.shadowColor = "#ff693c";
+          context.shadowBlur = 7 + pulse * 5;
+          context.beginPath();
+          context.arc(x, y, radius, 0, Math.PI * 2);
+          context.fill();
+        }
+        context.shadowBlur = 0;
+      }
+      context.restore();
+
+      const label = warning
+        ? `DRAFT IN ${Math.max(1, Math.ceil((DRAFT_WARNING_DURATION - hazard.phaseElapsed) / 1000))}`
+        : active
+          ? "DYING CHARCOAL DRAFT"
+          : "DRAFT DORMANT";
+      context.save();
+      context.textAlign = "center";
+      context.font = "8px monospace";
+      context.fillStyle = active ? "#ff8a68" : warning ? "#efb26f" : "rgba(185, 143, 105, .58)";
+      context.fillText(label, hazard.x, hazard.y - hazard.radiusY - 12);
+      context.restore();
+    }
   }
 
   function drawMovableObjects() {
@@ -992,6 +1156,7 @@
   function clearPlayerInput() {
     heldKeys.clear();
     mouseTarget = null;
+    activePrismDrag = null;
     activeMovePointerId = null;
     player.velocityX = 0;
     player.velocityY = 0;
@@ -1863,18 +2028,22 @@
     drawFurnace(time);
     drawAmbient(time);
     if (!gameScreen.hidden) {
-      if (!levelCompleted) {
+      if (!levelCompleted && !levelFailed) {
         updateGravity(delta);
         updateSentries(delta);
         updatePlayer(delta);
-        updateMovableObjects(delta);
-        updateSentryState();
+        updateDraftHazards(delta);
+        if (!checkDraftContact()) {
+          updateMovableObjects(delta);
+          updateSentryState();
+        }
       }
       drawHiddenCorridors(time);
     }
     drawBellows(time);
     drawAnvil();
     if (!gameScreen.hidden) {
+      drawDraftHazards(time);
       drawCorridorRoutes(time);
       drawSentries();
       drawPeriscope(time);
@@ -1905,6 +2074,9 @@
   function startGame() {
     const level = levels[selectedLevel];
     clearPlayerInput();
+    levelFailed = false;
+    failureOverlay.hidden = true;
+    resetDraftHazards();
     gravityDirectionIndex = 0;
     actionsSinceGravityShift = 0;
     gravityAngle = Math.PI / 2;
@@ -1961,6 +2133,8 @@
 
   function returnToMenu() {
     clearPlayerInput();
+    levelFailed = false;
+    failureOverlay.hidden = true;
     player.isMoving = false;
     gameScreen.hidden = true;
     menuScreen.hidden = false;
@@ -1979,7 +2153,7 @@
   }
 
   function stoke() {
-    if (levelCompleted) return;
+    if (levelCompleted || levelFailed) return;
     heat = Math.min(100, heat + 4);
     bellowsPulse = 1;
     addSparks();
@@ -1999,6 +2173,8 @@
     prismButton.addEventListener("click", () => selectPrism(Number(prismButton.dataset.prism)));
   }
   playButton.addEventListener("click", startGame);
+  retryButton.addEventListener("click", startGame);
+  failureMenuButton.addEventListener("click", returnToMenu);
   tutorialNextButton.addEventListener("click", advanceTutorial);
   controlsButton.addEventListener("click", openControls);
   closeControlsButton.addEventListener("click", closeControls);
@@ -2008,7 +2184,7 @@
     if (event.target === controlsDialog) closeControls();
   });
   canvas.addEventListener("pointerdown", (event) => {
-    if (gameScreen.hidden || levelCompleted || event.button !== 0) return;
+    if (gameScreen.hidden || levelCompleted || levelFailed || event.button !== 0) return;
     const point = canvasPoint(event);
     const index = prismAtPoint(point);
     if (index < 0) {
@@ -2032,7 +2208,7 @@
     event.preventDefault();
   });
   canvas.addEventListener("pointermove", (event) => {
-    if (levelCompleted) return;
+    if (levelCompleted || levelFailed) return;
     if (activeMovePointerId === event.pointerId) {
       setMouseTarget(canvasPoint(event));
       event.preventDefault();
@@ -2074,7 +2250,7 @@
       closeControls();
       return;
     }
-    if (MOVEMENT_KEYS.has(event.code) && !gameScreen.hidden && controlsDialog.hidden && !levelCompleted) {
+    if (MOVEMENT_KEYS.has(event.code) && !gameScreen.hidden && controlsDialog.hidden && !levelCompleted && !levelFailed) {
       event.preventDefault();
       if (!heldKeys.has(event.code)) {
         mouseTarget = null;
@@ -2083,14 +2259,14 @@
       }
       return;
     }
-    if (!gameScreen.hidden && controlsDialog.hidden &&
+    if (!gameScreen.hidden && controlsDialog.hidden && !levelFailed &&
         (event.code === "Digit1" || event.code === "Numpad1" ||
          event.code === "Digit2" || event.code === "Numpad2")) {
       event.preventDefault();
       selectPrism(event.code.endsWith("1") ? 0 : 1);
       return;
     }
-    if (!gameScreen.hidden && controlsDialog.hidden && !levelCompleted &&
+    if (!gameScreen.hidden && controlsDialog.hidden && !levelCompleted && !levelFailed &&
         (event.code === "KeyQ" || event.code === "KeyE")) {
       event.preventDefault();
       rotateSelectedPrism(event.code === "KeyQ" ? -1 : 1);
