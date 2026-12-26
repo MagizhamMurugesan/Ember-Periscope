@@ -9,9 +9,19 @@
   const PLAYER_MIN_Y = 390;
   const PLAYER_MAX_Y = 610;
   const PLAYER_SPEED = 245;
+  const PLAYER_ACCELERATION = 1900;
+  const PLAYER_DECELERATION = 2400;
+  const PLAYER_RADIUS = 13;
+  const PLAYER_ARRIVAL_DISTANCE = 3;
+  const SENTRY_COLLISION_RADIUS = 30;
   const MOVEMENT_KEYS = new Set(["ArrowLeft", "KeyA", "ArrowRight", "KeyD", "ArrowUp", "KeyW", "ArrowDown", "KeyS"]);
   const SENTRY_EYE_OFFSET = 52;
   const SENTRY_HALF_ANGLE = 27 * Math.PI / 180;
+  const ENVIRONMENT_OBSTACLES = [
+    { left: 211, top: 365, right: 451, bottom: 534 },
+    { left: 464, top: 436, right: 738, bottom: 532 },
+    { left: 759, top: 190, right: 1092, bottom: 493 }
+  ];
   const SENTRIES = [
     { x: 350, minX: 160, maxX: 390, speed: 54, direction: 1, y: PLAYER_GROUND_Y, range: 135, detecting: false, phase: 0 },
     { x: 760, minX: 680, maxX: 900, speed: 58, direction: 1, y: PLAYER_GROUND_Y, range: 125, detecting: false, phase: 2 }
@@ -87,6 +97,8 @@
   let heldKeys = new Set();
   let selectedPrism = 0;
   let activePrismDrag = null;
+  let activeMovePointerId = null;
+  let mouseTarget = null;
   let beamAligned = false;
   let corridorsRevealed = false;
   let safeRouteCompromised = false;
@@ -97,6 +109,8 @@
   const player = {
     x: 700,
     y: PLAYER_GROUND_Y,
+    velocityX: 0,
+    velocityY: 0,
     facing: 1,
     walkPhase: 0,
     isMoving: false
@@ -535,6 +549,29 @@
     context.restore();
   }
 
+  function drawMoveTarget(time) {
+    if (!mouseTarget) return;
+    const pulse = 8 + Math.sin(time * .008) * 1.5;
+    context.save();
+    context.globalAlpha = .78;
+    context.strokeStyle = "#f0bd76";
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.arc(mouseTarget.x, mouseTarget.y, pulse, 0, Math.PI * 2);
+    context.stroke();
+    context.beginPath();
+    context.moveTo(mouseTarget.x - 13, mouseTarget.y);
+    context.lineTo(mouseTarget.x - 6, mouseTarget.y);
+    context.moveTo(mouseTarget.x + 6, mouseTarget.y);
+    context.lineTo(mouseTarget.x + 13, mouseTarget.y);
+    context.moveTo(mouseTarget.x, mouseTarget.y - 13);
+    context.lineTo(mouseTarget.x, mouseTarget.y - 6);
+    context.moveTo(mouseTarget.x, mouseTarget.y + 6);
+    context.lineTo(mouseTarget.x, mouseTarget.y + 13);
+    context.stroke();
+    context.restore();
+  }
+
   function isInsideSentryCone(sentry, x, y) {
     const forwardDistance = (x - sentry.x) * sentry.direction;
     if (forwardDistance < 0 || forwardDistance > sentry.range) return false;
@@ -545,19 +582,36 @@
 
   function overlapsSentry(x, y) {
     return SENTRIES.some((sentry) =>
-      Math.abs(x - sentry.x) < 25 && Math.abs(y - sentry.y) < 29
+      Math.hypot(x - sentry.x, y - sentry.y) < SENTRY_COLLISION_RADIUS
     );
+  }
+
+  function circleIntersectsRect(x, y, radius, rect) {
+    const closestX = clamp(x, rect.left, rect.right);
+    const closestY = clamp(y, rect.top, rect.bottom);
+    return Math.hypot(x - closestX, y - closestY) < radius;
+  }
+
+  function collisionAt(x, y) {
+    if (x < PLAYER_MIN_X || x > PLAYER_MAX_X || y < PLAYER_MIN_Y || y > PLAYER_MAX_Y) return "wall";
+    if (ENVIRONMENT_OBSTACLES.some((rect) => circleIntersectsRect(x, y, PLAYER_RADIUS, rect))) return "environment";
+    if (overlapsSentry(x, y)) return "sentry";
+    return null;
   }
 
   function updateSentries(delta) {
     for (const sentry of SENTRIES) {
-      sentry.x += sentry.speed * sentry.direction * delta / 1000;
-      if (sentry.x >= sentry.maxX) {
-        sentry.x = sentry.maxX;
-        sentry.direction = -1;
-      } else if (sentry.x <= sentry.minX) {
-        sentry.x = sentry.minX;
-        sentry.direction = 1;
+      const nextX = clamp(
+        sentry.x + sentry.speed * sentry.direction * delta / 1000,
+        sentry.minX,
+        sentry.maxX
+      );
+      if (Math.hypot(nextX - player.x, sentry.y - player.y) < SENTRY_COLLISION_RADIUS) {
+        sentry.direction *= -1;
+      } else {
+        sentry.x = nextX;
+        if (nextX >= sentry.maxX) sentry.direction = -1;
+        else if (nextX <= sentry.minX) sentry.direction = 1;
       }
       sentry.phase += delta * .006;
     }
@@ -603,29 +657,96 @@
     sentryStatus.classList.toggle("is-clear", !playerDetected && !sentryBlocked && !safeRouteCompromised);
   }
 
+  function approach(value, target, amount) {
+    if (value < target) return Math.min(value + amount, target);
+    return Math.max(value - amount, target);
+  }
+
+  function clearPlayerInput() {
+    heldKeys.clear();
+    mouseTarget = null;
+    activeMovePointerId = null;
+    player.velocityX = 0;
+    player.velocityY = 0;
+  }
+
   function updatePlayer(delta) {
+    const previousX = player.x;
+    const previousY = player.y;
     const left = heldKeys.has("ArrowLeft") || heldKeys.has("KeyA");
     const right = heldKeys.has("ArrowRight") || heldKeys.has("KeyD");
     const up = heldKeys.has("ArrowUp") || heldKeys.has("KeyW");
     const down = heldKeys.has("ArrowDown") || heldKeys.has("KeyS");
     const directionX = Number(right) - Number(left);
     const directionY = Number(down) - Number(up);
+    const hasKeyboardInput = directionX !== 0 || directionY !== 0;
     const magnitude = Math.hypot(directionX, directionY) || 1;
-    const previousX = player.x;
-    const previousY = player.y;
-    const distance = PLAYER_SPEED * delta / 1000;
-    const nextX = clamp(player.x + directionX / magnitude * distance, PLAYER_MIN_X, PLAYER_MAX_X);
-    const nextY = clamp(player.y + directionY / magnitude * distance, PLAYER_MIN_Y, PLAYER_MAX_Y);
-    sentryBlocked = false;
-    if (overlapsSentry(nextX, nextY)) {
-      sentryBlocked = true;
-      if (!overlapsSentry(nextX, player.y)) player.x = nextX;
-      if (!overlapsSentry(player.x, nextY)) player.y = nextY;
-    } else {
-      player.x = nextX;
-      player.y = nextY;
+    let targetVelocityX = directionX / magnitude * PLAYER_SPEED;
+    let targetVelocityY = directionY / magnitude * PLAYER_SPEED;
+    const deltaSeconds = delta / 1000;
+
+    if (!hasKeyboardInput && mouseTarget) {
+      const targetX = mouseTarget.x - player.x;
+      const targetY = mouseTarget.y - player.y;
+      const targetDistance = Math.hypot(targetX, targetY);
+      if (targetDistance <= PLAYER_ARRIVAL_DISTANCE) {
+        if (!collisionAt(mouseTarget.x, mouseTarget.y)) {
+          player.x = mouseTarget.x;
+          player.y = mouseTarget.y;
+          player.velocityX = 0;
+          player.velocityY = 0;
+        }
+        mouseTarget = null;
+        targetVelocityX = 0;
+        targetVelocityY = 0;
+      } else {
+        const targetSpeed = Math.min(PLAYER_SPEED, Math.sqrt(2 * PLAYER_DECELERATION * targetDistance));
+        targetVelocityX = targetX / targetDistance * targetSpeed;
+        targetVelocityY = targetY / targetDistance * targetSpeed;
+      }
+    } else if (!hasKeyboardInput) {
+      targetVelocityX = 0;
+      targetVelocityY = 0;
     }
+
+    const acceleration = hasKeyboardInput ? PLAYER_ACCELERATION : PLAYER_DECELERATION;
+    player.velocityX = approach(player.velocityX, targetVelocityX, acceleration * deltaSeconds);
+    player.velocityY = approach(player.velocityY, targetVelocityY, acceleration * deltaSeconds);
+    sentryBlocked = false;
+
+    const nextX = clamp(player.x + player.velocityX * deltaSeconds, PLAYER_MIN_X, PLAYER_MAX_X);
+    if (nextX !== player.x) {
+      const collision = collisionAt(nextX, player.y);
+      if (collision) sentryBlocked = collision === "sentry";
+      else player.x = nextX;
+    }
+
+    const nextY = clamp(player.y + player.velocityY * deltaSeconds, PLAYER_MIN_Y, PLAYER_MAX_Y);
+    if (nextY !== player.y) {
+      const collision = collisionAt(player.x, nextY);
+      if (collision) sentryBlocked = sentryBlocked || collision === "sentry";
+      else player.y = nextY;
+    }
+
+    const moved = player.x !== previousX || player.y !== previousY;
+    if (mouseTarget && !moved && sentryBlocked === false &&
+        (nextX !== player.x || nextY !== player.y)) {
+      mouseTarget = null;
+      player.velocityX = 0;
+      player.velocityY = 0;
+    }
+    if (mouseTarget && Math.hypot(mouseTarget.x - player.x, mouseTarget.y - player.y) <= PLAYER_ARRIVAL_DISTANCE) {
+      if (!collisionAt(mouseTarget.x, mouseTarget.y)) {
+        player.x = mouseTarget.x;
+        player.y = mouseTarget.y;
+        mouseTarget = null;
+        player.velocityX = 0;
+        player.velocityY = 0;
+      }
+    }
+
     if (directionX !== 0) player.facing = directionX;
+    else if (Math.abs(player.velocityX) > 1) player.facing = Math.sign(player.velocityX);
     player.isMoving = player.x !== previousX || player.y !== previousY;
     if (player.isMoving) player.walkPhase += delta * .012;
     return player.isMoving;
@@ -1250,6 +1371,13 @@
     };
   }
 
+  function setMouseTarget(point) {
+    mouseTarget = {
+      x: clamp(point.x, PLAYER_MIN_X, PLAYER_MAX_X),
+      y: clamp(point.y, PLAYER_MIN_Y, PLAYER_MAX_Y)
+    };
+  }
+
   function prismAtPoint(point) {
     for (let index = PRISMS.length - 1; index >= 0; index--) {
       const prism = PRISMS[index];
@@ -1385,6 +1513,7 @@
       drawCorridorRoutes(time);
       drawSentries();
       drawPeriscope(time);
+      drawMoveTarget(time);
       drawPlayer(time, player.isMoving);
     }
     drawSparks(delta);
@@ -1407,7 +1536,7 @@
 
   function startGame() {
     const level = levels[selectedLevel];
-    heldKeys.clear();
+    clearPlayerInput();
     PRISMS[0].angle = 70 * Math.PI / 180;
     PRISMS[1].angle = 108 * Math.PI / 180;
     selectPrism(0);
@@ -1415,6 +1544,8 @@
     updatePrismControls();
     player.x = 700;
     player.y = PLAYER_GROUND_Y;
+    player.velocityX = 0;
+    player.velocityY = 0;
     player.facing = 1;
     player.walkPhase = 0;
     player.isMoving = false;
@@ -1428,7 +1559,7 @@
   }
 
   function returnToMenu() {
-    heldKeys.clear();
+    clearPlayerInput();
     player.isMoving = false;
     gameScreen.hidden = true;
     menuScreen.hidden = false;
@@ -1436,6 +1567,7 @@
   }
 
   function openControls() {
+    clearPlayerInput();
     controlsDialog.hidden = false;
     closeControlsButton.focus();
   }
@@ -1472,10 +1604,17 @@
     if (event.target === controlsDialog) closeControls();
   });
   canvas.addEventListener("pointerdown", (event) => {
-    if (gameScreen.hidden) return;
+    if (gameScreen.hidden || event.button !== 0) return;
     const point = canvasPoint(event);
     const index = prismAtPoint(point);
-    if (index < 0) return;
+    if (index < 0) {
+      activeMovePointerId = event.pointerId;
+      setMouseTarget(point);
+      canvas.setPointerCapture(event.pointerId);
+      canvas.style.cursor = "crosshair";
+      event.preventDefault();
+      return;
+    }
     selectPrism(index);
     activePrismDrag = {
       pointerId: event.pointerId,
@@ -1487,6 +1626,11 @@
     event.preventDefault();
   });
   canvas.addEventListener("pointermove", (event) => {
+    if (activeMovePointerId === event.pointerId) {
+      setMouseTarget(canvasPoint(event));
+      event.preventDefault();
+      return;
+    }
     if (!activePrismDrag) {
       if (!gameScreen.hidden) canvas.style.cursor = prismAtPoint(canvasPoint(event)) >= 0 ? "grab" : "default";
       return;
@@ -1499,14 +1643,19 @@
     updatePrismControls();
     event.preventDefault();
   });
-  const stopPrismDrag = (event) => {
+  const stopPointerAction = (event) => {
     if (activePrismDrag && activePrismDrag.pointerId === event.pointerId) {
       activePrismDrag = null;
       canvas.style.cursor = "default";
     }
+    if (activeMovePointerId === event.pointerId) {
+      activeMovePointerId = null;
+      if (event.type === "pointercancel") mouseTarget = null;
+      canvas.style.cursor = "default";
+    }
   };
-  canvas.addEventListener("pointerup", stopPrismDrag);
-  canvas.addEventListener("pointercancel", stopPrismDrag);
+  canvas.addEventListener("pointerup", stopPointerAction);
+  canvas.addEventListener("pointercancel", stopPointerAction);
   button.addEventListener("click", stoke);
   window.addEventListener("keydown", (event) => {
     if (event.code === "Escape" && !controlsDialog.hidden) {
@@ -1515,6 +1664,7 @@
     }
     if (MOVEMENT_KEYS.has(event.code) && !gameScreen.hidden && controlsDialog.hidden) {
       event.preventDefault();
+      mouseTarget = null;
       heldKeys.add(event.code);
       return;
     }
@@ -1538,7 +1688,7 @@
     }
   });
   window.addEventListener("keyup", (event) => heldKeys.delete(event.code));
-  window.addEventListener("blur", () => heldKeys.clear());
+  window.addEventListener("blur", clearPlayerInput);
   window.addEventListener("resize", resizeCanvas);
   createEmbers();
   resizeCanvas();
