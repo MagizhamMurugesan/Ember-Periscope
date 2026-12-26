@@ -97,6 +97,18 @@
             <span class="heat-caption" id="heat-caption">BANKED COALS</span>
           </div>
 
+          <aside class="gravity-panel" id="gravity-panel" aria-label="Gravity status">
+            <div class="gravity-heading">
+              <span>CURRENT GRAVITY</span>
+              <strong id="gravity-direction">DOWN ↓</strong>
+            </div>
+            <div class="gravity-progress" id="gravity-progress" role="progressbar" aria-label="Actions until gravity shifts" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
+              <span id="gravity-progress-fill"></span>
+            </div>
+            <div class="gravity-action-count" id="gravity-action-count">0 / 5 ACTIONS</div>
+            <div class="gravity-hint">ROTATES 90° CLOCKWISE</div>
+          </aside>
+
           <div class="prism-panel">
             <div class="prism-panel-heading"><span>CINDER-HEARTH ARRAY</span><span>OPTICS / 02</span></div>
             <div class="prism-selectors" role="group" aria-label="Select a prism stalk">
@@ -142,6 +154,7 @@
               <div><span class="control-key">1 / 2</span><span>Select the upper or lower prism stalk.</span></div>
               <div><span class="control-key">Q / E</span><span>Rotate the selected prism.</span></div>
               <div><span class="control-key">MOUSE</span><span>Click the floor to move; hold-drag to steer or drag a prism to turn it.</span></div>
+              <div><span class="control-key">GRAVITY</span><span>Every fifth gameplay action shifts gravity 90° clockwise; movement drifts with it.</span></div>
               <div><span class="control-key">GOAL</span><span>Guide the beam into the lens to reveal the corridors.</span></div>
               <div><span class="control-key">SPACE</span><span>Pump the bellows while inside a level.</span></div>
               <div><span class="control-key">CLICK</span><span>Operate buttons or stoke the bellows.</span></div>

@@ -14,6 +14,14 @@
   const PLAYER_RADIUS = 13;
   const PLAYER_ARRIVAL_DISTANCE = 3;
   const SENTRY_COLLISION_RADIUS = 30;
+  const ACTIONS_PER_GRAVITY_SHIFT = 5;
+  const GRAVITY_DRIFT_SPEED = 32;
+  const GRAVITY_DIRECTIONS = [
+    { label: "DOWN", arrow: "↓", x: 0, y: 1 },
+    { label: "LEFT", arrow: "←", x: -1, y: 0 },
+    { label: "UP", arrow: "↑", x: 0, y: -1 },
+    { label: "RIGHT", arrow: "→", x: 1, y: 0 }
+  ];
   const MOVEMENT_KEYS = new Set(["ArrowLeft", "KeyA", "ArrowRight", "KeyD", "ArrowUp", "KeyW", "ArrowDown", "KeyS"]);
   const SENTRY_EYE_OFFSET = 52;
   const SENTRY_HALF_ANGLE = 27 * Math.PI / 180;
@@ -118,6 +126,11 @@
   const tutorialProgress = tutorialPanel.querySelector(".tutorial-progress");
   const tutorialProgressFill = document.getElementById("tutorial-progress-fill");
   const tutorialNextButton = document.getElementById("tutorial-next");
+  const gravityPanel = document.getElementById("gravity-panel");
+  const gravityDirectionLabel = document.getElementById("gravity-direction");
+  const gravityActionCountLabel = document.getElementById("gravity-action-count");
+  const gravityProgress = document.getElementById("gravity-progress");
+  const gravityProgressFill = document.getElementById("gravity-progress-fill");
 
   let pixelRatio = 1;
   let heat = 68;
@@ -145,6 +158,8 @@
   let tutorialLastPlayerPosition = null;
   let safePassageEntered = false;
   let levelCompleted = false;
+  let gravityDirectionIndex = 0;
+  let actionsSinceGravityShift = 0;
   const player = {
     x: 700,
     y: PLAYER_GROUND_Y,
@@ -179,6 +194,26 @@
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const activeSentries = () => selectedLevel === "bellows" ? LEVEL_ONE_SENTRIES : SENTRIES;
   const activeCorridorRoutes = () => selectedLevel === "bellows" ? LEVEL_ONE_ROUTES : CORRIDOR_ROUTES;
+
+  function updateGravityHud() {
+    const gravity = GRAVITY_DIRECTIONS[gravityDirectionIndex];
+    gravityDirectionLabel.textContent = `${gravity.label} ${gravity.arrow}`;
+    gravityActionCountLabel.textContent = `${actionsSinceGravityShift} / ${ACTIONS_PER_GRAVITY_SHIFT} ACTIONS`;
+    gravityProgress.setAttribute("aria-valuenow", String(actionsSinceGravityShift));
+    gravityProgressFill.style.width = `${actionsSinceGravityShift / ACTIONS_PER_GRAVITY_SHIFT * 100}%`;
+  }
+
+  function registerPlayerAction() {
+    if (gameScreen.hidden || levelCompleted) return;
+    actionsSinceGravityShift++;
+    if (actionsSinceGravityShift === ACTIONS_PER_GRAVITY_SHIFT) {
+      actionsSinceGravityShift = 0;
+      gravityDirectionIndex = (gravityDirectionIndex + 1) % GRAVITY_DIRECTIONS.length;
+      gravityPanel.classList.add("is-shifting");
+      window.setTimeout(() => gravityPanel.classList.remove("is-shifting"), 300);
+    }
+    updateGravityHud();
+  }
 
   function resizeCanvas() {
     const bounds = canvas.getBoundingClientRect();
@@ -817,11 +852,15 @@
     const directionY = Number(down) - Number(up);
     const hasKeyboardInput = directionX !== 0 || directionY !== 0;
     const magnitude = Math.hypot(directionX, directionY) || 1;
+    const gravity = GRAVITY_DIRECTIONS[gravityDirectionIndex];
     let targetVelocityX = directionX / magnitude * PLAYER_SPEED;
     let targetVelocityY = directionY / magnitude * PLAYER_SPEED;
     const deltaSeconds = delta / 1000;
 
-    if (!hasKeyboardInput && mouseTarget) {
+    if (hasKeyboardInput) {
+      targetVelocityX += gravity.x * GRAVITY_DRIFT_SPEED;
+      targetVelocityY += gravity.y * GRAVITY_DRIFT_SPEED;
+    } else if (mouseTarget) {
       const targetX = mouseTarget.x - player.x;
       const targetY = mouseTarget.y - player.y;
       const targetDistance = Math.hypot(targetX, targetY);
@@ -840,9 +879,9 @@
         targetVelocityX = targetX / targetDistance * targetSpeed;
         targetVelocityY = targetY / targetDistance * targetSpeed;
       }
-    } else if (!hasKeyboardInput) {
-      targetVelocityX = 0;
-      targetVelocityY = 0;
+    } else {
+      targetVelocityX = gravity.x * GRAVITY_DRIFT_SPEED;
+      targetVelocityY = gravity.y * GRAVITY_DRIFT_SPEED;
     }
 
     const acceleration = hasKeyboardInput ? PLAYER_ACCELERATION : PLAYER_DECELERATION;
@@ -1526,6 +1565,7 @@
   function rotateSelectedPrism(direction) {
     PRISMS[selectedPrism].angle = normalizePrismAngle(PRISMS[selectedPrism].angle + direction * 3 * Math.PI / 180);
     if (selectedLevel === "bellows") tutorialRotatedPrism = true;
+    registerPlayerAction();
     updatePrismControls();
   }
 
@@ -1707,6 +1747,10 @@
   function startGame() {
     const level = levels[selectedLevel];
     clearPlayerInput();
+    gravityDirectionIndex = 0;
+    actionsSinceGravityShift = 0;
+    gravityPanel.classList.remove("is-shifting");
+    updateGravityHud();
     corridorsRevealed = false;
     safeRouteKnown = false;
     safeRouteCompromised = false;
@@ -1763,9 +1807,11 @@
   }
 
   function stoke() {
+    if (levelCompleted) return;
     heat = Math.min(100, heat + 4);
     bellowsPulse = 1;
     addSparks();
+    registerPlayerAction();
     heatValue.textContent = String(heat);
     heatFill.style.width = `${heat}%`;
     heatTrack.setAttribute("aria-valuenow", String(heat));
@@ -1790,12 +1836,13 @@
     if (event.target === controlsDialog) closeControls();
   });
   canvas.addEventListener("pointerdown", (event) => {
-    if (gameScreen.hidden || event.button !== 0) return;
+    if (gameScreen.hidden || levelCompleted || event.button !== 0) return;
     const point = canvasPoint(event);
     const index = prismAtPoint(point);
     if (index < 0) {
       activeMovePointerId = event.pointerId;
       setMouseTarget(point);
+      registerPlayerAction();
       canvas.setPointerCapture(event.pointerId);
       canvas.style.cursor = "crosshair";
       event.preventDefault();
@@ -1805,6 +1852,7 @@
     activePrismDrag = {
       pointerId: event.pointerId,
       index,
+      initialAngle: PRISMS[index].angle,
       angleOffset: PRISMS[index].angle - Math.atan2(point.y - PRISMS[index].y, point.x - PRISMS[index].x)
     };
     canvas.setPointerCapture(event.pointerId);
@@ -1812,6 +1860,7 @@
     event.preventDefault();
   });
   canvas.addEventListener("pointermove", (event) => {
+    if (levelCompleted) return;
     if (activeMovePointerId === event.pointerId) {
       setMouseTarget(canvasPoint(event));
       event.preventDefault();
@@ -1832,6 +1881,10 @@
   });
   const stopPointerAction = (event) => {
     if (activePrismDrag && activePrismDrag.pointerId === event.pointerId) {
+      if (event.type === "pointerup" &&
+          Math.abs(PRISMS[activePrismDrag.index].angle - activePrismDrag.initialAngle) > .001) {
+        registerPlayerAction();
+      }
       activePrismDrag = null;
       canvas.style.cursor = "default";
     }
@@ -1849,10 +1902,13 @@
       closeControls();
       return;
     }
-    if (MOVEMENT_KEYS.has(event.code) && !gameScreen.hidden && controlsDialog.hidden) {
+    if (MOVEMENT_KEYS.has(event.code) && !gameScreen.hidden && controlsDialog.hidden && !levelCompleted) {
       event.preventDefault();
-      mouseTarget = null;
-      heldKeys.add(event.code);
+      if (!heldKeys.has(event.code)) {
+        mouseTarget = null;
+        heldKeys.add(event.code);
+        registerPlayerAction();
+      }
       return;
     }
     if (!gameScreen.hidden && controlsDialog.hidden &&
@@ -1862,7 +1918,7 @@
       selectPrism(event.code.endsWith("1") ? 0 : 1);
       return;
     }
-    if (!gameScreen.hidden && controlsDialog.hidden &&
+    if (!gameScreen.hidden && controlsDialog.hidden && !levelCompleted &&
         (event.code === "KeyQ" || event.code === "KeyE")) {
       event.preventDefault();
       rotateSelectedPrism(event.code === "KeyQ" ? -1 : 1);
