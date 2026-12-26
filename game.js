@@ -24,6 +24,7 @@
     anvil: { warning: 3600, active: 2400, dormant: 6000, ignitionGrace: 750 },
     cinder: { warning: 3000, active: 2600, dormant: 4400, ignitionGrace: 750 }
   };
+  const LEVEL_PROGRESS_KEY = "ember-periscope-level-2-unlocked";
   const GRAVITY_DIRECTIONS = [
     { label: "DOWN", arrow: "↓", x: 0, y: 1 },
     { label: "LEFT", arrow: "←", x: -1, y: 0 },
@@ -221,9 +222,16 @@
   const gravityProgress = document.getElementById("gravity-progress");
   const gravityProgressFill = document.getElementById("gravity-progress-fill");
   const failureOverlay = document.getElementById("failure-overlay");
+  const failureKicker = document.getElementById("failure-kicker");
+  const failureTitle = document.getElementById("failure-title");
   const failureCause = document.getElementById("failure-cause");
   const retryButton = document.getElementById("retry-button");
   const failureMenuButton = document.getElementById("failure-menu-button");
+  const winOverlay = document.getElementById("win-overlay");
+  const winTitle = document.getElementById("win-title");
+  const winMessage = document.getElementById("win-message");
+  const nextLevelButton = document.getElementById("next-level-button");
+  const winMenuButton = document.getElementById("win-menu-button");
   const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
 
   let pixelRatio = 1;
@@ -233,6 +241,7 @@
   let particles = [];
   let embers = [];
   let selectedLevel = "bellows";
+  let levelTwoUnlocked = loadLevelProgress();
   let heldKeys = new Set();
   let selectedPrism = 0;
   let activePrismDrag = null;
@@ -300,6 +309,34 @@
       description: "Outrun faster patrols and time both passages between the charcoal currents."
     }
   };
+
+  function loadLevelProgress() {
+    try {
+      return window.localStorage.getItem(LEVEL_PROGRESS_KEY) === "true";
+    } catch (error) {
+      console.warn("Saved level progress could not be read.", error);
+      return false;
+    }
+  }
+
+  function saveLevelProgress() {
+    try {
+      window.localStorage.setItem(LEVEL_PROGRESS_KEY, "true");
+    } catch (error) {
+      console.error("Level 2 was unlocked for this session, but progress could not be saved.", error);
+    }
+  }
+
+  function updateLevelAvailability() {
+    for (const levelButton of levelButtons) {
+      if (levelButton.dataset.level !== "anvil") continue;
+      const locked = !levelTwoUnlocked;
+      const label = levelButton.querySelector(".level-copy small");
+      levelButton.disabled = locked;
+      levelButton.setAttribute("aria-disabled", String(locked));
+      label.textContent = locked ? label.dataset.lockedLabel : label.dataset.unlockedLabel;
+    }
+  }
 
   function updateSoundToggle() {
     const supported = typeof AudioContextConstructor === "function";
@@ -480,7 +517,10 @@
     if (levelFailed || levelCompleted) return;
     levelFailed = true;
     playFeedback("collision");
+    failureKicker.textContent = `${levelDepth.textContent} · GAME OVER`;
+    failureTitle.textContent = "The current caught you.";
     failureCause.textContent = `${hazard.name} caught you in the dying charcoal current.`;
+    winOverlay.hidden = true;
     failureOverlay.hidden = false;
     clearPlayerInput();
     player.isMoving = false;
@@ -1486,14 +1526,7 @@
     }
     if (tutorialStep === 4 && safePassageEntered && safeRouteKnown && !safeRouteCompromised &&
         !playerDetected && Math.hypot(player.x - TUTORIAL_EXIT.x, player.y - TUTORIAL_EXIT.y) <= TUTORIAL_EXIT.radius) {
-      levelCompleted = true;
-      tutorialCanAdvance = false;
-      tutorialStep = TUTORIAL_STEPS.length;
-      clearPlayerInput();
-      player.isMoving = false;
-      gameScreen.classList.add("is-level-complete");
-      playFeedback("complete");
-      updateTutorialPanel();
+      completeLevel();
       return;
     }
 
@@ -1519,6 +1552,31 @@
     tutorialSafeMoveDistance = 0;
     tutorialLastPlayerPosition = { x: player.x, y: player.y };
     updateTutorialPanel();
+  }
+
+  function completeLevel() {
+    if (levelCompleted || levelFailed) return;
+    levelCompleted = true;
+    tutorialCanAdvance = false;
+    tutorialStep = TUTORIAL_STEPS.length;
+    clearPlayerInput();
+    player.isMoving = false;
+    canvas.style.cursor = "default";
+    gameScreen.classList.add("is-level-complete");
+    playFeedback("complete");
+    updateTutorialPanel();
+
+    if (selectedLevel === "bellows") {
+      levelTwoUnlocked = true;
+      saveLevelProgress();
+      updateLevelAvailability();
+      winTitle.textContent = "The passage is yours.";
+      winMessage.textContent = "You reached the exit through the verified safe passage. The Anvil Chamber is now unlocked.";
+      nextLevelButton.hidden = false;
+    }
+    failureOverlay.hidden = true;
+    winOverlay.hidden = false;
+    nextLevelButton.focus();
   }
 
   function approach(value, target, amount) {
@@ -2546,7 +2604,7 @@
 
   function selectLevel(levelId) {
     const level = levels[levelId];
-    if (!level) return;
+    if (!level || (levelId === "anvil" && !levelTwoUnlocked)) return;
     selectedLevel = levelId;
     selectedLevelLabel.textContent = level.label;
     for (const levelButton of levelButtons) {
@@ -2557,10 +2615,17 @@
   }
 
   function startGame() {
+    if (selectedLevel === "anvil" && !levelTwoUnlocked) return;
     activateAudio();
     const level = levels[selectedLevel];
     clearPlayerInput();
     resetSentries();
+    heat = 68;
+    heatValue.textContent = String(heat);
+    heatFill.style.width = `${heat}%`;
+    heatTrack.setAttribute("aria-valuenow", String(heat));
+    heatCaption.textContent = "BANKED COALS";
+    bellowsPulse = 0;
     levelFailed = false;
     lastPlayerCollisionType = null;
     previousCollisionType = null;
@@ -2568,6 +2633,7 @@
     prismFeedbackIndex = -1;
     prismFeedbackUntil = 0;
     failureOverlay.hidden = true;
+    winOverlay.hidden = true;
     gameScreen.classList.remove("is-level-complete");
     resetDraftHazards();
     gravityDirectionIndex = 0;
@@ -2633,10 +2699,19 @@
     clearPlayerInput();
     levelFailed = false;
     failureOverlay.hidden = true;
+    winOverlay.hidden = true;
     player.isMoving = false;
+    levelCompleted = false;
+    gameScreen.classList.remove("is-level-complete");
     gameScreen.hidden = true;
     menuScreen.hidden = false;
     playButton.focus();
+  }
+
+  function startNextLevel() {
+    if (!levelCompleted || selectedLevel !== "bellows" || !levelTwoUnlocked) return;
+    selectLevel("anvil");
+    startGame();
   }
 
   function openControls() {
@@ -2667,6 +2742,7 @@
   for (const levelButton of levelButtons) {
     levelButton.addEventListener("click", () => selectLevel(levelButton.dataset.level));
   }
+  updateLevelAvailability();
   soundToggle.addEventListener("click", toggleSound);
   for (const prismButton of prismButtons) {
     prismButton.addEventListener("click", () => selectPrism(Number(prismButton.dataset.prism)));
@@ -2674,6 +2750,8 @@
   playButton.addEventListener("click", startGame);
   retryButton.addEventListener("click", startGame);
   failureMenuButton.addEventListener("click", returnToMenu);
+  nextLevelButton.addEventListener("click", startNextLevel);
+  winMenuButton.addEventListener("click", returnToMenu);
   tutorialNextButton.addEventListener("click", advanceTutorial);
   controlsButton.addEventListener("click", openControls);
   closeControlsButton.addEventListener("click", closeControls);
