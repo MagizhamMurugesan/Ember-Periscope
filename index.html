@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111313">
+    <meta name="description" content="A quiet moment in the Ember Periscope forge.">
+    <title>Ember Periscope — The Bellows Room</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="game.js" defer></script>
+  </head>
+  <body>
+    <main class="game-shell">
+      <header class="topbar">
+        <a class="wordmark" href="#" aria-label="Ember Periscope home">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>EMBER <span class="wordmark-light">PERISCOPE</span></span>
+        </a>
+        <div class="chapter-label"><span class="status-dot"></span> FIELD NOTE 01 <span class="chapter-divider">/</span> THE BELLOWS ROOM</div>
+        <div class="topbar-meta">A FORGE BELOW THE SURFACE</div>
+      </header>
+
+      <section class="viewport" aria-label="The bellows room">
+        <canvas id="game-canvas" aria-label="An atmospheric blacksmith's forge. Press the bellows to stoke the fire.">
+          Your browser does not support HTML Canvas.
+        </canvas>
+
+        <div class="scene-heading">
+          <span class="eyebrow">THE OLD FOUNDRY <span>·</span> DEPTH 03</span>
+          <h1>The Bellows Room</h1>
+          <p>Keep the heart of the forge alive.</p>
+        </div>
+
+        <div class="heat-panel" aria-live="polite">
+          <div class="heat-copy">
+            <span class="eyebrow">FORGE TEMPERATURE</span>
+            <span class="heat-reading"><span id="heat-value">68</span><span class="degrees">°</span><span class="heat-unit">C</span></span>
+          </div>
+          <div class="heat-track" role="progressbar" aria-label="Forge heat" aria-valuemin="0" aria-valuemax="100" aria-valuenow="68">
+            <span class="heat-fill" id="heat-fill"></span>
+          </div>
+          <span class="heat-caption" id="heat-caption">BANKED COALS</span>
+        </div>
+
+        <div class="scene-footer">
+          <span class="coordinate">41° 02' N <span>·</span> 73° 38' W</span>
+          <span class="sound-note"><span class="sound-wave" aria-hidden="true">)))</span> LOW FIRE · STEADY DRAFT</span>
+        </div>
+
+        <button class="bellows-control" id="bellows-button" type="button" aria-label="Pump the bellows">
+          <span class="bellows-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M4 17h16M6 17l2-8h8l2 8M9 9l3-4 3 4M12 5v8m-3 0h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="bellows-copy"><strong>STOKE THE FIRE</strong><small>CLICK OR PRESS SPACE</small></span>
+          <span class="bellows-key" aria-hidden="true">␣</span>
+        </button>
+      </section>
+
+      <footer class="bottom-bar">
+        <span>EMBER PERISCOPE <span class="footer-muted">— A STUDY IN WARMTH &amp; IRON</span></span>
+        <span class="build-label">AN INTERACTIVE SKETCH <span class="build-dot"></span></span>
+      </footer>
+    </main>
+  </body>
+</html>
