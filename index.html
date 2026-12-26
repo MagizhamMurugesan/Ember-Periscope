@@ -110,7 +110,7 @@
           </aside>
 
           <div class="prism-panel">
-            <div class="prism-panel-heading"><span>CINDER-HEARTH ARRAY</span><span>OPTICS / 02</span></div>
+            <div class="prism-panel-heading"><span>CINDER-HEARTH ARRAY</span><span id="prism-count">OPTICS / 02</span></div>
             <div class="prism-selectors" role="group" aria-label="Select a prism stalk">
               <button class="prism-select is-selected" type="button" data-prism="0" aria-pressed="true">
                 <span class="prism-number">01</span><span class="prism-name">UPPER STALK</span><output id="prism-angle-0">070°</output>
@@ -118,8 +118,14 @@
               <button class="prism-select" type="button" data-prism="1" aria-pressed="false">
                 <span class="prism-number">02</span><span class="prism-name">LOWER STALK</span><output id="prism-angle-1">108°</output>
               </button>
+              <button class="prism-select" type="button" data-prism="2" aria-pressed="false" hidden>
+                <span class="prism-number">03</span><span class="prism-name">CINDER LINK</span><output id="prism-angle-2">055°</output>
+              </button>
+              <button class="prism-select" type="button" data-prism="3" aria-pressed="false" hidden>
+                <span class="prism-number">04</span><span class="prism-name">ASH LENS</span><output id="prism-angle-3">060°</output>
+              </button>
             </div>
-            <span class="prism-hint">1 / 2 SELECT <i>·</i> Q / E TURN <i>·</i> DRAG</span>
+            <span class="prism-hint" id="prism-hint">1/2 SELECT · Q / E TURN · DRAG</span>
             <span class="optic-status is-blocked" id="optic-status" role="status" aria-live="polite">AIM BOTH PRISMS</span>
             <span class="sentry-status" id="sentry-status" role="status" aria-live="polite">SENTRY ON PATROL · AVOID RED CONE</span>
           </div>
@@ -163,7 +169,7 @@
             <p class="modal-intro">A steady hand keeps the old fire burning.</p>
             <div class="control-list">
               <div><span class="control-key">ARROWS / WASD</span><span>Move smoothly; use the upper lane to evade cones. Walls, fixtures, and sentries block you.</span></div>
-              <div><span class="control-key">1 / 2</span><span>Select the upper or lower prism stalk.</span></div>
+              <div><span class="control-key">1-4</span><span>Select any prism independently; Level 2 uses all four nodes.</span></div>
               <div><span class="control-key">Q / E</span><span>Rotate the selected prism.</span></div>
               <div><span class="control-key">MOUSE</span><span>Click the floor to move; hold-drag to steer or drag a prism to turn it.</span></div>
               <div><span class="control-key">GRAVITY</span><span>Every fifth gameplay action shifts gravity through down, left, up, and right; you and loose iron chunks drift with it.</span></div>

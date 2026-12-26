@@ -51,8 +51,10 @@
   const HEARTH_SOURCE = { x: 930, y: 340 };
   const CINDER_RECEIVER = { x: 305, y: 250 };
   const PRISMS = [
-    { x: 760, y: 340, baseY: 512, angle: 70 * Math.PI / 180 },
-    { x: 570, y: 460, baseY: 512, angle: 108 * Math.PI / 180 }
+    { name: "UPPER STALK", x: 760, y: 340, baseY: 512, angle: 70 * Math.PI / 180 },
+    { name: "LOWER STALK", x: 570, y: 460, baseY: 512, angle: 108 * Math.PI / 180 },
+    { name: "CINDER LINK", x: 475, y: 380, baseY: 428, angle: 55 * Math.PI / 180 },
+    { name: "ASH LENS", x: 390, y: 300, baseY: 350, angle: 60 * Math.PI / 180 }
   ];
   const CORRIDOR_ROUTES = [
     {
@@ -141,6 +143,8 @@
   const heatCaption = document.getElementById("heat-caption");
   const prismButtons = [...document.querySelectorAll(".prism-select")];
   const prismAngleOutputs = PRISMS.map((_, index) => document.getElementById(`prism-angle-${index}`));
+  const prismCountLabel = document.getElementById("prism-count");
+  const prismHint = document.getElementById("prism-hint");
   const opticStatus = document.getElementById("optic-status");
   const sentryStatus = document.getElementById("sentry-status");
   const tutorialPanel = document.getElementById("tutorial-panel");
@@ -217,7 +221,7 @@
       label: "02 / THE ANVIL CHAMBER",
       title: "The Anvil Chamber",
       depth: "DEPTH 05",
-      description: "Watch the draft warnings; cross each current only while it rests."
+      description: "Align four prism nodes in sequence to reveal the safe corridor; heed each draft warning."
     },
     cinder: {
       label: "03 / THE CINDER VAULT",
@@ -231,6 +235,7 @@
   const unitPhase = (value) => ((value % 1) + 1) % 1;
   const activeSentries = () => selectedLevel === "bellows" ? LEVEL_ONE_SENTRIES : SENTRIES;
   const activeCorridorRoutes = () => selectedLevel === "bellows" ? LEVEL_ONE_ROUTES : CORRIDOR_ROUTES;
+  const activePrisms = () => selectedLevel === "anvil" ? PRISMS : PRISMS.slice(0, 2);
 
   function resetDraftHazards() {
     draftHazards = (DRAFT_CONFIGS[selectedLevel] || []).map((config) => ({
@@ -1385,7 +1390,8 @@
       context.fill();
     }
 
-    const selected = PRISMS.indexOf(prism) === selectedPrism;
+    const prismIndex = PRISMS.indexOf(prism);
+    const selected = prismIndex === selectedPrism;
     const glow = .18 + Math.sin(time * .004) * .06;
     const halo = context.createRadialGradient(prism.x, prism.y, 3, prism.x, prism.y, 48);
     halo.addColorStop(0, `rgba(255, 156, 77, ${selected ? .27 + glow : .13})`);
@@ -1439,6 +1445,12 @@
     context.beginPath();
     context.arc(prism.x, prism.y, 2.2, 0, Math.PI * 2);
     context.fill();
+    if (selectedLevel === "anvil") {
+      context.font = "7px monospace";
+      context.textAlign = "center";
+      context.fillStyle = selected ? "#ffd28c" : "rgba(224, 196, 151, .74)";
+      context.fillText(String(prismIndex + 1).padStart(2, "0"), prism.x, prism.y - 36);
+    }
     context.restore();
   }
 
@@ -1801,23 +1813,38 @@
   }
 
   function drawPeriscope(time) {
-    const incoming = { x: -1, y: 0 };
-    const firstReflection = reflectRay(incoming, PRISMS[0].angle);
-    const secondHit = rayCircleIntersection(PRISMS[0], firstReflection, PRISMS[1], 23);
-    const segments = [{ start: HEARTH_SOURCE, end: PRISMS[0] }];
+    const prisms = activePrisms();
+    const segments = [{ start: HEARTH_SOURCE, end: prisms[0] }];
     const guidePaths = [];
     const blockedTargets = [];
     let isAligned = false;
     let isRouteSafe = false;
-    let status = "UPPER PRISM OUT OF LINE";
+    let status = "PRISM NETWORK OUT OF LINE";
+    let rayOrigin = prisms[0];
+    let direction = { x: -1, y: 0 };
 
-    if (secondHit) {
-      segments.push({ start: PRISMS[0], end: secondHit, blocked: false });
-      const outgoing = reflectRay(firstReflection, PRISMS[1].angle);
-      const receiverHit = rayCircleIntersection(secondHit, outgoing, CINDER_RECEIVER, 23);
+    for (let index = 0; index < prisms.length; index++) {
+      const prism = prisms[index];
+      direction = reflectRay(direction, prism.angle);
+      if (index < prisms.length - 1) {
+        const nextPrism = prisms[index + 1];
+        const hit = rayCircleIntersection(rayOrigin, direction, nextPrism, 23);
+        if (!hit) {
+          segments.push({ start: rayOrigin, end: rayEndpoint(rayOrigin, direction, 440), blocked: true });
+          guidePaths.push({ start: prism, end: nextPrism });
+          blockedTargets.push(nextPrism);
+          status = `${nextPrism.name} OUT OF LINE`;
+          break;
+        }
+        segments.push({ start: rayOrigin, end: hit, blocked: false });
+        rayOrigin = hit;
+        continue;
+      }
+
+      const receiverHit = rayCircleIntersection(rayOrigin, direction, CINDER_RECEIVER, 23);
       segments.push({
-        start: secondHit,
-        end: receiverHit || rayEndpoint(secondHit, outgoing, 440),
+        start: rayOrigin,
+        end: receiverHit || rayEndpoint(rayOrigin, direction, 440),
         blocked: !receiverHit
       });
       isAligned = receiverHit !== null;
@@ -1828,62 +1855,70 @@
         status = isRouteSafe ? "SAFE ROUTE IDENTIFIED" : "SENTRY COVERS SAFE ROUTE";
         if (isRouteSafe) safeRouteKnown = true;
       } else {
-        status = "LOWER PRISM OUT OF LINE";
-      }
-      if (!isAligned) {
-        guidePaths.push({ start: PRISMS[1], end: CINDER_RECEIVER });
+        guidePaths.push({ start: prism, end: CINDER_RECEIVER });
         blockedTargets.push(CINDER_RECEIVER);
+        status = `${prism.name} OUT OF LINE`;
       }
-    } else {
-      segments.push({
-        start: PRISMS[0],
-        end: rayEndpoint(PRISMS[0], firstReflection, 440),
-        blocked: true
-      });
-      guidePaths.push({ start: PRISMS[0], end: PRISMS[1] });
-      blockedTargets.push(PRISMS[1]);
     }
 
     setOpticStatus(status, isAligned, isRouteSafe);
 
     context.save();
     context.lineCap = "round";
-    context.beginPath();
-    context.moveTo(PRISMS[0].x, PRISMS[0].baseY + 1);
-    context.quadraticCurveTo(665, 525, PRISMS[1].x, PRISMS[1].baseY + 1);
-    context.strokeStyle = "#1c1e1c";
-    context.lineWidth = 9;
-    context.stroke();
-    context.strokeStyle = "#806346";
-    context.lineWidth = 3;
-    context.stroke();
+    for (let index = 1; index < prisms.length; index++) {
+      const previous = prisms[index - 1];
+      const current = prisms[index];
+      context.beginPath();
+      context.moveTo(previous.x, previous.baseY + 1);
+      context.quadraticCurveTo(
+        (previous.x + current.x) / 2,
+        Math.max(previous.baseY, current.baseY) + 13,
+        current.x,
+        current.baseY + 1
+      );
+      context.strokeStyle = "#1c1e1c";
+      context.lineWidth = 9;
+      context.stroke();
+      context.strokeStyle = "#806346";
+      context.lineWidth = 3;
+      context.stroke();
+    }
     context.restore();
 
     drawCinderReceiver(time, isAligned);
     for (const guide of guidePaths) drawGuidePath(guide.start, guide.end);
     for (const segment of segments) drawBeam(segment.start, segment.end, time, segment.blocked);
-    for (const prism of PRISMS) drawPrismStand(prism, time);
+    for (const prism of prisms) drawPrismStand(prism, time);
     for (const target of blockedTargets) drawBlockedMarker(target, time);
   }
 
   function updatePrismControls() {
-    for (let index = 0; index < PRISMS.length; index++) {
+    const prisms = activePrisms();
+    for (let index = 0; index < prismButtons.length; index++) {
+      const available = index < prisms.length;
+      prismButtons[index].hidden = !available;
+      if (!available) continue;
       const selected = index === selectedPrism;
       prismButtons[index].classList.toggle("is-selected", selected);
       prismButtons[index].setAttribute("aria-pressed", String(selected));
-      const degrees = Math.round(PRISMS[index].angle * 180 / Math.PI) % 180;
+      const degrees = Math.round(prisms[index].angle * 180 / Math.PI) % 180;
       prismAngleOutputs[index].textContent = `${String(degrees).padStart(3, "0")}°`;
+      prismButtons[index].querySelector(".prism-name").textContent = prisms[index].name;
     }
+    prismCountLabel.textContent = `OPTICS / ${String(prisms.length).padStart(2, "0")}`;
+    prismHint.textContent = `${prisms.length === 4 ? "1-4" : "1/2"} SELECT · Q / E TURN · DRAG`;
   }
 
   function selectPrism(index) {
-    if (index < 0 || index >= PRISMS.length) return;
+    if (index < 0 || index >= activePrisms().length) return;
     selectedPrism = index;
     updatePrismControls();
   }
 
   function rotateSelectedPrism(direction) {
-    PRISMS[selectedPrism].angle = normalizePrismAngle(PRISMS[selectedPrism].angle + direction * 3 * Math.PI / 180);
+    const prism = activePrisms()[selectedPrism];
+    if (!prism) return;
+    prism.angle = normalizePrismAngle(prism.angle + direction * 3 * Math.PI / 180);
     if (selectedLevel === "bellows") tutorialRotatedPrism = true;
     registerPlayerAction();
     updatePrismControls();
@@ -1905,8 +1940,9 @@
   }
 
   function prismAtPoint(point) {
-    for (let index = PRISMS.length - 1; index >= 0; index--) {
-      const prism = PRISMS[index];
+    const prisms = activePrisms();
+    for (let index = prisms.length - 1; index >= 0; index--) {
+      const prism = prisms[index];
       const distance = Math.hypot(point.x - prism.x, point.y - prism.y);
       const onStalk = Math.abs(point.x - prism.x) < 14 && point.y > prism.y && point.y < prism.baseY;
       if (distance < 34 || onStalk) return index;
@@ -2109,8 +2145,12 @@
     levelCompleted = false;
     tutorialPanel.hidden = selectedLevel !== "bellows";
     tutorialPanel.classList.remove("is-complete");
-    PRISMS[0].angle = 70 * Math.PI / 180;
-    PRISMS[1].angle = 108 * Math.PI / 180;
+    const startAngles = selectedLevel === "anvil"
+      ? [150, 156, 60, 60]
+      : [70, 108, 55, 60];
+    PRISMS.forEach((prism, index) => {
+      prism.angle = startAngles[index] * Math.PI / 180;
+    });
     selectPrism(0);
     setOpticStatus("AIM BOTH PRISMS", false);
     updatePrismControls();
@@ -2260,10 +2300,9 @@
       return;
     }
     if (!gameScreen.hidden && controlsDialog.hidden && !levelFailed &&
-        (event.code === "Digit1" || event.code === "Numpad1" ||
-         event.code === "Digit2" || event.code === "Numpad2")) {
+        (/^Numpad[1-4]$/.test(event.code) || /^Digit[1-4]$/.test(event.code))) {
       event.preventDefault();
-      selectPrism(event.code.endsWith("1") ? 0 : 1);
+      selectPrism(Number(event.code.slice(-1)) - 1);
       return;
     }
     if (!gameScreen.hidden && controlsDialog.hidden && !levelCompleted && !levelFailed &&

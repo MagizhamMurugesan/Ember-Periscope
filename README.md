@@ -10,6 +10,7 @@ Open `index.html` in a modern browser. No build step or dependencies are require
 
 - Choose one of the three descent entries, then select **Play**.
 - Level 1 is a single-screen bellows-room introduction with the two-prism periscope, one safe passage, static forge obstacles, and one sentry patrol. It has no active charcoal-draft hazards.
+- Level 2 extends the periscope into a four-node prism chain. Align each independent node in sequence to route the beam into the receiver and reveal the safe corridor; select nodes with **1-4**, **Q/E**, or direct mouse interaction.
 - Advanced levels 2 and 3 add animated dying charcoal drafts. Their danger zones pulse a countdown before each current activates; touching an active current ends the run, with options to retry or return to the menu.
 - Follow the five-step Level 1 field guide: rotate the prisms, align the beam, verify the passage, evade the sentry, then enter the marked exit while the route is clear.
 - Open **Controls** for the in-game keyboard and mouse controls.
@@ -17,7 +18,7 @@ Open `index.html` in a modern browser. No build step or dependencies are require
 - Click the floor to move toward a destination, or hold and drag to steer. A marker shows the current destination; click/drag on a prism to keep adjusting it.
 - Each five gameplay actions (movement inputs, prism rotations, or bellows strokes) rotate gravity 90° clockwise through down, left, up, and right. The HUD shows the direction and action count; gravity shifts ease smoothly, nudge player movement, and move the loose iron chunks around the room.
 - The room boundaries, bellows, anvil, furnace, and sentries block movement. Sentries turn away rather than walking through the player.
-- Select prism stalks with **1/2** and rotate with **Q/E**, or click and drag a stalk.
+- Select prism stalks with **1/2** (or **1-4** in Level 2) and rotate with **Q/E**, or click and drag a stalk.
 - Watch the sentries' dashed patrol rails, direction markers, and red detection cones. Sentries physically block the player, and the status display warns when you are detected or when a patrol is watching the safe passage.
 - Direct the hearth beam through both prisms to reveal hidden corridors. The safe passage glows gold only when the beam is aligned and no sentry is watching it; blocked beam paths are red and dashed.
 - In the forge, click **Stoke the Fire** or press **Space** to raise the heat.

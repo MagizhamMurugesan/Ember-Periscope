@@ -287,6 +287,7 @@ button { font: inherit; }
 }
 .prism-select:hover { border-color: rgba(231, 153, 94, .64); }
 .prism-select.is-selected { color: #f0dfc8; background: rgba(79, 45, 28, .67); border-color: #cb8050; }
+.prism-select[hidden] { display: none; }
 .prism-select:focus-visible { outline: 2px solid #f1b176; outline-offset: 2px; }
 .prism-number { color: #e0915c; font-size: 8px; }
 .prism-name { overflow: hidden; font-size: 6px; letter-spacing: .06em; text-overflow: ellipsis; white-space: nowrap; }
