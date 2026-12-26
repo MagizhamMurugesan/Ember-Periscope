@@ -3,6 +3,11 @@
 
   const WIDTH = 1200;
   const HEIGHT = 675;
+  const PLAYER_MIN_X = 58;
+  const PLAYER_MAX_X = 1142;
+  const PLAYER_GROUND_Y = 548;
+  const PLAYER_SPEED = 245;
+  const MOVEMENT_KEYS = new Set(["ArrowLeft", "KeyA", "ArrowRight", "KeyD"]);
   const canvas = document.getElementById("game-canvas");
   const context = canvas.getContext("2d");
   const menuScreen = document.getElementById("main-menu");
@@ -31,6 +36,13 @@
   let particles = [];
   let embers = [];
   let selectedLevel = "bellows";
+  let heldKeys = new Set();
+  const player = {
+    x: 700,
+    facing: 1,
+    walkPhase: 0,
+    isMoving: false
+  };
 
   const levels = {
     bellows: {
@@ -323,6 +335,154 @@
     context.fillRect(552, 539, 105, 8);
   }
 
+  function drawLimb(startX, startY, endX, endY, color, outlineWidth, width) {
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.beginPath();
+    context.moveTo(startX, startY);
+    context.lineTo(endX, endY);
+    context.strokeStyle = "#202321";
+    context.lineWidth = outlineWidth;
+    context.stroke();
+    context.strokeStyle = color;
+    context.lineWidth = width;
+    context.stroke();
+  }
+
+  function drawPlayer(time, isMoving) {
+    const bob = isMoving
+      ? Math.abs(Math.sin(player.walkPhase * 2)) * 2.2
+      : Math.sin(time * .0024) * 1.4;
+    const legSwing = isMoving ? Math.sin(player.walkPhase) * 9 : Math.sin(time * .0018) * .5;
+    const armSwing = isMoving ? Math.sin(player.walkPhase + Math.PI) * 8 : Math.sin(time * .0015) * 1.2;
+
+    context.save();
+    context.translate(player.x, PLAYER_GROUND_Y - bob);
+    context.scale(player.facing, 1);
+
+    context.fillStyle = "rgba(0, 0, 0, .38)";
+    context.beginPath();
+    context.ellipse(0, 2, 24, 5, 0, 0, Math.PI * 2);
+    context.fill();
+
+    for (const phase of [Math.PI, 0]) {
+      const step = Math.sin(player.walkPhase + phase) * (isMoving ? 9 : .5);
+      const footX = -7 + step;
+      drawLimb(-7, -43, footX, -16, "#4a4036", 13, 8);
+      context.fillStyle = "#201f1d";
+      roundedRect(footX - 8, -15, 20, 10, 3);
+      context.fill();
+      context.fillStyle = "#9c6c47";
+      context.fillRect(footX + 5, -8, 6, 1.5);
+    }
+
+    drawLimb(-12, -82, -19 + armSwing, -58, "#66503d", 13, 8);
+    context.fillStyle = "#c17a4f";
+    context.beginPath();
+    context.arc(-19 + armSwing, -56, 5, 0, Math.PI * 2);
+    context.fill();
+
+    const coat = context.createLinearGradient(-15, -90, 15, -43);
+    coat.addColorStop(0, "#625a4d");
+    coat.addColorStop(.55, "#393b36");
+    coat.addColorStop(1, "#292d2a");
+    context.fillStyle = coat;
+    roundedRect(-16, -91, 32, 49, 7);
+    context.fill();
+
+    context.fillStyle = "#8b6040";
+    context.beginPath();
+    context.moveTo(-12, -77);
+    context.lineTo(12, -77);
+    context.lineTo(11, -47);
+    context.lineTo(-11, -47);
+    context.closePath();
+    context.fill();
+    context.fillStyle = "#5b4735";
+    roundedRect(-11, -73, 22, 24, 3);
+    context.fill();
+    context.fillStyle = "#d69a58";
+    context.fillRect(-10, -76, 20, 3);
+    context.fillStyle = "#ddaa68";
+    context.fillRect(-2, -74, 4, 3);
+    context.strokeStyle = "rgba(227, 185, 123, .48)";
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(-7, -69);
+    context.lineTo(-7, -54);
+    context.moveTo(7, -69);
+    context.lineTo(7, -54);
+    context.stroke();
+
+    context.fillStyle = "#262a28";
+    roundedRect(-19, -71, 7, 17, 2);
+    context.fill();
+    context.fillStyle = "#bd8754";
+    context.fillRect(-17, -69, 3, 10);
+
+    drawLimb(12, -82, 19 + armSwing, -60, "#786044", 13, 8);
+    context.fillStyle = "#d18b58";
+    context.beginPath();
+    context.arc(19 + armSwing, -57, 5, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#e3a565";
+    context.beginPath();
+    context.arc(19 + armSwing, -58, 2, 0, Math.PI * 2);
+    context.fill();
+
+    context.fillStyle = "#c98f67";
+    context.beginPath();
+    context.ellipse(2, -103, 10, 13, -.04, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#342d27";
+    roundedRect(-11, -116, 25, 10, 4);
+    context.fill();
+    context.fillStyle = "#746044";
+    roundedRect(-8, -119, 18, 5, 2);
+    context.fill();
+    context.fillStyle = "#272724";
+    context.beginPath();
+    context.ellipse(-5, -102, 5, 10, -.25, 0, Math.PI * 2);
+    context.fill();
+
+    context.fillStyle = "#bd8059";
+    context.beginPath();
+    context.moveTo(10, -103);
+    context.lineTo(15, -100);
+    context.lineTo(10, -98);
+    context.closePath();
+    context.fill();
+    context.fillStyle = "#2d2823";
+    context.beginPath();
+    context.arc(6, -105, 1.3, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#e1a468";
+    context.fillRect(-8, -91, 20, 5);
+    context.fillStyle = "#9d5639";
+    context.beginPath();
+    context.moveTo(4, -87);
+    context.lineTo(10, -82);
+    context.lineTo(3, -79);
+    context.closePath();
+    context.fill();
+
+    context.restore();
+  }
+
+  function updatePlayer(delta) {
+    const left = heldKeys.has("ArrowLeft") || heldKeys.has("KeyA");
+    const right = heldKeys.has("ArrowRight") || heldKeys.has("KeyD");
+    const direction = Number(right) - Number(left);
+    const previousX = player.x;
+    if (direction !== 0) {
+      player.facing = direction;
+      player.x = clamp(player.x + direction * PLAYER_SPEED * delta / 1000, PLAYER_MIN_X, PLAYER_MAX_X);
+    }
+    player.isMoving = player.x !== previousX;
+    if (player.isMoving) player.walkPhase += delta * .012;
+    return player.isMoving;
+  }
+
   function drawAmbient(time) {
     const floor = context.createLinearGradient(0, 488, 0, HEIGHT);
     floor.addColorStop(0, "#29251f");
@@ -438,6 +598,7 @@
     drawAmbient(time);
     drawBellows(time);
     drawAnvil();
+    if (!gameScreen.hidden) drawPlayer(time, updatePlayer(delta));
     drawSparks(delta);
     drawEmbers(delta, time);
     bellowsPulse = Math.max(0, bellowsPulse - delta / 750);
@@ -458,6 +619,11 @@
 
   function startGame() {
     const level = levels[selectedLevel];
+    heldKeys.clear();
+    player.x = 700;
+    player.facing = 1;
+    player.walkPhase = 0;
+    player.isMoving = false;
     levelTitle.textContent = level.title;
     levelDescription.textContent = level.description;
     levelDepth.textContent = level.depth;
@@ -467,6 +633,8 @@
   }
 
   function returnToMenu() {
+    heldKeys.clear();
+    player.isMoving = false;
     gameScreen.hidden = true;
     menuScreen.hidden = false;
     playButton.focus();
@@ -511,12 +679,19 @@
       closeControls();
       return;
     }
+    if (MOVEMENT_KEYS.has(event.code) && !gameScreen.hidden && controlsDialog.hidden) {
+      event.preventDefault();
+      heldKeys.add(event.code);
+      return;
+    }
     if (event.code === "Space" && !gameScreen.hidden && controlsDialog.hidden &&
         !(event.target instanceof HTMLButtonElement) && !event.repeat) {
       event.preventDefault();
       stoke();
     }
   });
+  window.addEventListener("keyup", (event) => heldKeys.delete(event.code));
+  window.addEventListener("blur", () => heldKeys.clear());
   window.addEventListener("resize", resizeCanvas);
   createEmbers();
   resizeCanvas();
