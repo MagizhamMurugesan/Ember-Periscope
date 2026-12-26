@@ -20,10 +20,10 @@
   const MOVABLE_OBJECT_GRAVITY = 700;
   const MOVABLE_OBJECT_DRAG = 2.4;
   const MOVABLE_OBJECT_MAX_SPEED = 210;
-  const DRAFT_WARNING_DURATION = 2400;
-  const DRAFT_ACTIVE_DURATION = 3200;
-  const DRAFT_DORMANT_DURATION = 1800;
-  const DRAFT_CYCLE_DURATION = DRAFT_WARNING_DURATION + DRAFT_ACTIVE_DURATION + DRAFT_DORMANT_DURATION;
+  const DRAFT_TIMINGS = {
+    anvil: { warning: 3600, active: 2400, dormant: 6000, ignitionGrace: 750 },
+    cinder: { warning: 3000, active: 2600, dormant: 4400, ignitionGrace: 750 }
+  };
   const GRAVITY_DIRECTIONS = [
     { label: "DOWN", arrow: "↓", x: 0, y: 1 },
     { label: "LEFT", arrow: "←", x: -1, y: 0 },
@@ -58,6 +58,11 @@
     { x: 350, minX: 160, maxX: 390, speed: 54, direction: 1, y: PLAYER_GROUND_Y, range: 135, detecting: false, phase: 0 },
     { x: 745, minX: 660, maxX: 765, speed: 58, direction: -1, y: PLAYER_GROUND_Y, range: 145, detecting: false, phase: 2 },
     { x: 110, minX: 85, maxX: 135, speed: 51, direction: 1, y: PLAYER_GROUND_Y, range: 150, detecting: false, phase: 1.4 }
+  ];
+  const LEVEL_THREE_SENTRIES = [
+    { x: 350, minX: 150, maxX: 420, speed: 64, direction: 1, y: PLAYER_GROUND_Y, range: 150, detecting: false, phase: 0 },
+    { x: 745, minX: 650, maxX: 880, speed: 68, direction: -1, y: PLAYER_GROUND_Y, range: 160, detecting: false, phase: 2 },
+    { x: 110, minX: 78, maxX: 175, speed: 59, direction: 1, y: PLAYER_GROUND_Y, range: 160, detecting: false, phase: 1.4 }
   ];
   const HEARTH_SOURCE = { x: 930, y: 340 };
   const CINDER_RECEIVER = { x: 305, y: 250 };
@@ -125,7 +130,16 @@
       points: [{ x: 570, y: 450 }, { x: 612, y: 495 }, { x: 655, y: 548 }, { x: 718, y: 610 }]
     }
   ];
-  const SENTRY_STARTS = [...SENTRIES, ...LEVEL_TWO_SENTRIES].map((sentry) => ({
+  const LEVEL_THREE_ROUTES = [
+    LEVEL_ONE_ROUTES[0],
+    {
+      ...LEVEL_TWO_ROUTES[1],
+      label: "CINDER CAUSEWAY",
+      labelX: 890
+    },
+    ...CORRIDOR_ROUTES.slice(1)
+  ];
+  const SENTRY_STARTS = [...SENTRIES, ...LEVEL_TWO_SENTRIES, ...LEVEL_THREE_SENTRIES].map((sentry) => ({
     sentry,
     x: sentry.x,
     direction: sentry.direction,
@@ -134,11 +148,11 @@
   const DRAFT_CONFIGS = {
     anvil: [
       { name: "LOWER IRON RUN", x: 330, y: 575, radiusX: 112, radiusY: 25, angle: -.04, direction: 1, phaseOffset: 0 },
-      { name: "FURNACE RETURN", x: 985, y: 575, radiusX: 118, radiusY: 27, angle: .06, direction: -1, phaseOffset: 5800 }
+      { name: "FURNACE RETURN", x: 985, y: 575, radiusX: 118, radiusY: 27, angle: .06, direction: -1, phaseOffset: 6000 }
     ],
     cinder: [
       { name: "CINDER CROSSWIND", x: 500, y: 575, radiusX: 126, radiusY: 27, angle: -.08, direction: -1, phaseOffset: 0 },
-      { name: "EASTERN UPDRAFT", x: 900, y: 560, radiusX: 138, radiusY: 29, angle: .1, direction: 1, phaseOffset: 5800 }
+      { name: "EASTERN UPDRAFT", x: 900, y: 570, radiusX: 138, radiusY: 34, angle: .1, direction: 1, phaseOffset: 5600 }
     ]
   };
   const TUTORIAL_EXIT = { x: 165, y: 600, radius: 22 };
@@ -190,6 +204,7 @@
   const prismHint = document.getElementById("prism-hint");
   const opticStatus = document.getElementById("optic-status");
   const sentryStatus = document.getElementById("sentry-status");
+  const draftStatus = document.getElementById("draft-status");
   const tutorialPanel = document.getElementById("tutorial-panel");
   const tutorialStepCount = document.getElementById("tutorial-step-count");
   const tutorialTitle = document.getElementById("tutorial-title");
@@ -270,7 +285,7 @@
       label: "03 / THE CINDER VAULT",
       title: "The Cinder Vault",
       depth: "DEPTH 09",
-      description: "Read the warning pulses and time your way through the charcoal currents."
+      description: "Outrun faster patrols and time both passages between the charcoal currents."
     }
   };
 
@@ -280,12 +295,12 @@
     ? LEVEL_ONE_SENTRIES
     : selectedLevel === "anvil"
       ? LEVEL_TWO_SENTRIES
-      : SENTRIES;
+      : LEVEL_THREE_SENTRIES;
   const activeCorridorRoutes = () => selectedLevel === "bellows"
     ? LEVEL_ONE_ROUTES
     : selectedLevel === "anvil"
       ? LEVEL_TWO_ROUTES
-      : CORRIDOR_ROUTES;
+      : LEVEL_THREE_ROUTES;
   const activePrisms = () => selectedLevel === "anvil" ? PRISMS : PRISMS.slice(0, 2);
   const activeEnvironmentObstacles = () => selectedLevel === "anvil"
     ? LEVEL_TWO_ENVIRONMENT_OBSTACLES
@@ -307,23 +322,58 @@
       phase: "warning",
       phaseElapsed: 0
     }));
+    if (DRAFT_TIMINGS[selectedLevel]) updateDraftHazards(0);
+    else updateDraftHud();
   }
 
   function updateDraftHazards(delta) {
+    const timing = DRAFT_TIMINGS[selectedLevel];
+    if (!timing) return;
+    const cycleDuration = timing.warning + timing.active + timing.dormant;
     for (const hazard of draftHazards) {
       hazard.elapsed += delta;
-      const cycleElapsed = (hazard.elapsed + hazard.phaseOffset) % DRAFT_CYCLE_DURATION;
-      if (cycleElapsed < DRAFT_WARNING_DURATION) {
+      const cycleElapsed = (hazard.elapsed + hazard.phaseOffset) % cycleDuration;
+      if (cycleElapsed < timing.warning) {
         hazard.phase = "warning";
         hazard.phaseElapsed = cycleElapsed;
-      } else if (cycleElapsed < DRAFT_WARNING_DURATION + DRAFT_ACTIVE_DURATION) {
+      } else if (cycleElapsed < timing.warning + timing.active) {
         hazard.phase = "active";
-        hazard.phaseElapsed = cycleElapsed - DRAFT_WARNING_DURATION;
+        hazard.phaseElapsed = cycleElapsed - timing.warning;
       } else {
         hazard.phase = "dormant";
-        hazard.phaseElapsed = cycleElapsed - DRAFT_WARNING_DURATION - DRAFT_ACTIVE_DURATION;
+        hazard.phaseElapsed = cycleElapsed - timing.warning - timing.active;
       }
     }
+    updateDraftHud();
+  }
+
+  function draftPhaseDuration(phase, timing = DRAFT_TIMINGS[selectedLevel]) {
+    if (!timing) return 0;
+    return timing[phase];
+  }
+
+  function updateDraftHud() {
+    const hasDrafts = draftHazards.length > 0;
+    draftStatus.hidden = !hasDrafts;
+    if (!hasDrafts) return;
+
+    const timing = DRAFT_TIMINGS[selectedLevel];
+    const summaries = draftHazards.map((hazard) => {
+      const igniting = hazard.phase === "active" && hazard.phaseElapsed < timing.ignitionGrace;
+      const phase = igniting
+        ? "IGNITING"
+        : hazard.phase.toUpperCase();
+      const remaining = Math.max(0, (igniting ? timing.ignitionGrace : draftPhaseDuration(hazard.phase, timing)) - hazard.phaseElapsed);
+      const seconds = (Math.ceil(remaining / 100) / 10).toFixed(1);
+      return `${hazard.name} ${phase} ${seconds}s`;
+    });
+    const message = summaries.join(" · ");
+    if (draftStatus.textContent !== message) draftStatus.textContent = message;
+    const hasActiveHazard = draftHazards.some((hazard) => hazard.phase === "active");
+    const hasWarning = draftHazards.some((hazard) => hazard.phase === "warning");
+    draftStatus.classList.toggle("is-active", hasActiveHazard);
+    draftStatus.classList.toggle("is-warning", !hasActiveHazard && hasWarning);
+    draftStatus.classList.toggle("is-clear", !hasActiveHazard && !hasWarning);
   }
 
   function pointInDraftZone(x, y, hazard, margin = 0) {
@@ -351,7 +401,9 @@
 
   function checkDraftContact() {
     const hazard = draftHazards.find((candidate) =>
-      candidate.phase === "active" && pointInDraftZone(player.x, player.y, candidate, PLAYER_RADIUS)
+      candidate.phase === "active" &&
+      candidate.phaseElapsed >= DRAFT_TIMINGS[selectedLevel].ignitionGrace &&
+      pointInDraftZone(player.x, player.y, candidate, PLAYER_RADIUS)
     );
     if (!hazard) return false;
     triggerDraftFailure(hazard);
@@ -783,16 +835,18 @@
         }
         context.shadowBlur = 0;
       }
+
       context.restore();
 
-      const label = warning
-        ? `DRAFT IN ${Math.max(1, Math.ceil((DRAFT_WARNING_DURATION - hazard.phaseElapsed) / 1000))}`
-        : active
-          ? "DYING CHARCOAL DRAFT"
-          : "DRAFT DORMANT";
+      const timing = DRAFT_TIMINGS[selectedLevel];
+      const igniting = active && hazard.phaseElapsed < timing.ignitionGrace;
+      const remaining = Math.max(0, (igniting ? timing.ignitionGrace : draftPhaseDuration(hazard.phase, timing)) - hazard.phaseElapsed);
+      const countdown = (Math.ceil(remaining / 100) / 10).toFixed(1);
+      const phaseLabel = igniting ? "IGNITING" : hazard.phase.toUpperCase();
+      const label = `${hazard.name} · ${phaseLabel} ${countdown}s`;
       context.save();
       context.textAlign = "center";
-      context.font = "8px monospace";
+      context.font = 'bold 8px "DM Mono", monospace';
       context.fillStyle = active ? "#ff8a68" : warning ? "#efb26f" : "rgba(185, 143, 105, .58)";
       context.fillText(label, hazard.x, hazard.y - hazard.radiusY - 12);
       context.restore();
@@ -1141,9 +1195,51 @@
     return false;
   }
 
-  function isSafeRouteWatched() {
+  function getRouteDraftState(route) {
+    let warningHazard = null;
+    for (const hazard of draftHazards) {
+      if (hazard.phase !== "active" && hazard.phase !== "warning") continue;
+      let intersects = false;
+      for (let segment = 1; segment < route.points.length && !intersects; segment++) {
+        const start = route.points[segment - 1];
+        const end = route.points[segment];
+        const steps = Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / 18));
+        for (let step = 0; step <= steps; step++) {
+          const ratio = step / steps;
+          const x = start.x + (end.x - start.x) * ratio;
+          const y = start.y + (end.y - start.y) * ratio;
+          if (pointInDraftZone(x, y, hazard, PLAYER_RADIUS)) {
+            intersects = true;
+            break;
+          }
+        }
+      }
+      if (!intersects) continue;
+      if (hazard.phase === "active") return { phase: "active", hazard };
+      if (!warningHazard ||
+          hazard.phaseElapsed > warningHazard.phaseElapsed) {
+        warningHazard = hazard;
+      }
+    }
+    return warningHazard ? { phase: "warning", hazard: warningHazard } : { phase: "clear", hazard: null };
+  }
+
+  function isSafeRouteOpen(route) {
+    return route.safe && !isRouteWatched(route) && getRouteDraftState(route).phase !== "active";
+  }
+
+  function noSafeRouteAvailable() {
     const safeRoutes = activeCorridorRoutes().filter((route) => route.safe);
-    return safeRoutes.length > 0 && safeRoutes.every(isRouteWatched);
+    return safeRoutes.length > 0 && safeRoutes.every((route) => !isSafeRouteOpen(route));
+  }
+
+  function safeRouteBlockMessage() {
+    const safeRoutes = activeCorridorRoutes().filter((route) => route.safe);
+    if (safeRoutes.every((route) => getRouteDraftState(route).phase === "active")) {
+      return "DRAFTS COVER SAFE PATHS · WAIT FOR A LULL";
+    }
+    if (safeRoutes.every(isRouteWatched)) return "SENTRIES COVER SAFE PATHS";
+    return "NO CLEAR ROUTE · WAIT FOR THE PATROL OR DRAFT";
   }
 
   function updateSentryState() {
@@ -1152,20 +1248,17 @@
       sentry.detecting = isInsideSentryCone(sentry, player.x, player.y);
       playerDetected = playerDetected || sentry.detecting;
     }
-    safeRouteCompromised = corridorsRevealed && isSafeRouteWatched();
+    safeRouteCompromised = corridorsRevealed && noSafeRouteAvailable();
 
     const patrolMessage = activeSentries().length === 1
       ? "SENTRY ON PATROL · AVOID RED CONE"
       : "PATROLS ACTIVE · AVOID RED CONES";
-    const watchedRouteMessage = activeCorridorRoutes().filter((route) => route.safe).length > 1
-      ? "SENTRIES COVER ALL SAFE PATHS"
-      : "SENTRY WATCHING SAFE PASSAGE";
     const message = playerDetected
       ? "DETECTED · LEAVE THE RED CONE"
       : sentryBlocked
         ? "SENTRY BLOCKING YOUR WAY"
         : safeRouteCompromised
-          ? watchedRouteMessage
+          ? safeRouteBlockMessage()
           : patrolMessage;
     if (message !== lastSentryStatus) {
       lastSentryStatus = message;
@@ -1698,8 +1791,12 @@
     if (!corridorsRevealed) return;
 
     for (const route of activeCorridorRoutes()) {
+      const draftState = route.safe ? getRouteDraftState(route) : { phase: "clear", hazard: null };
       const watchedSafeRoute = route.safe && safeRouteKnown && isRouteWatched(route);
-      const safeAndClear = route.safe && safeRouteKnown && !watchedSafeRoute;
+      const draftBlocked = route.safe && draftState.phase === "active";
+      const draftWarning = route.safe && draftState.phase === "warning";
+      const safeAndClear = route.safe && safeRouteKnown && !watchedSafeRoute &&
+        !draftBlocked && !draftWarning;
       context.save();
       context.lineCap = "round";
       context.lineJoin = "round";
@@ -1726,10 +1823,18 @@
           context.shadowBlur = 0;
           context.strokeStyle = "rgba(255, 232, 179, .9)";
           context.lineWidth = 1;
+        } else if (draftBlocked || watchedSafeRoute) {
+          context.setLineDash([8, 7]);
+          context.strokeStyle = "rgba(220, 73, 60, .88)";
+          context.lineWidth = 4;
+        } else if (draftWarning) {
+          context.setLineDash([5, 6]);
+          context.strokeStyle = "rgba(242, 174, 88, .92)";
+          context.lineWidth = 3;
         } else {
-          context.setLineDash(watchedSafeRoute ? [8, 7] : [3, 9]);
-          context.strokeStyle = watchedSafeRoute ? "rgba(203, 67, 55, .82)" : "rgba(181, 139, 86, .28)";
-          context.lineWidth = watchedSafeRoute ? 4 : 2;
+          context.setLineDash([3, 9]);
+          context.strokeStyle = "rgba(181, 139, 86, .28)";
+          context.lineWidth = 2;
         }
         context.stroke();
         context.setLineDash([]);
@@ -1743,18 +1848,31 @@
 
       context.shadowBlur = 0;
       context.font = '8px "DM Mono", monospace';
-      context.fillStyle = safeAndClear ? "#edc17d" : watchedSafeRoute ? "#e17b6b" : route.safe ? "#ad997f" : "#c47768";
-      const label = watchedSafeRoute ? "SENTRY WATCH" : safeAndClear ? route.label : route.safe ? "UNVERIFIED" : route.label;
+      context.fillStyle = safeAndClear ? "#edc17d"
+        : draftBlocked || watchedSafeRoute ? "#e17b6b"
+          : draftWarning ? "#f0bd76"
+            : route.safe ? "#ad997f" : "#c47768";
+      const draftSeconds = draftState.hazard
+        ? (Math.ceil((draftPhaseDuration(draftState.phase) - draftState.hazard.phaseElapsed) / 100) / 10).toFixed(1)
+        : "";
+      const label = draftBlocked ? "DRAFT ACTIVE"
+        : watchedSafeRoute ? "SENTRY WATCH"
+          : draftWarning ? `DRAFT IN ${draftSeconds}s`
+            : safeAndClear ? route.label
+              : route.safe ? "UNVERIFIED" : route.label;
       context.fillText(label, route.labelX, route.labelY);
       context.restore();
     }
 
     for (const route of activeCorridorRoutes()) {
       const end = route.points[route.points.length - 1];
+      const draftState = route.safe ? getRouteDraftState(route) : { phase: "clear", hazard: null };
       context.save();
       context.translate(end.x, end.y);
       const watchedSafeRoute = route.safe && safeRouteKnown && isRouteWatched(route);
-      if (route.safe && safeRouteKnown && !watchedSafeRoute) {
+      const draftBlocked = route.safe && draftState.phase === "active";
+      const draftWarning = route.safe && draftState.phase === "warning";
+      if (route.safe && safeRouteKnown && !watchedSafeRoute && !draftBlocked && !draftWarning) {
         context.strokeStyle = "#f4c578";
         context.lineWidth = 2;
         context.beginPath();
@@ -1763,11 +1881,21 @@
         context.lineTo(-1, 4);
         context.lineTo(5, -4);
         context.stroke();
+      } else if (draftWarning) {
+        context.strokeStyle = "#f0bd76";
+        context.lineWidth = 2;
+        context.setLineDash([3, 2]);
+        context.beginPath();
+        context.arc(0, 0, 8, 0, Math.PI * 2);
+        context.stroke();
+        context.setLineDash([]);
       } else {
-        context.strokeStyle = route.safe && !watchedSafeRoute ? "rgba(181, 139, 86, .4)" : "rgba(218, 91, 77, .74)";
+        context.strokeStyle = route.safe && !watchedSafeRoute && !draftBlocked
+          ? "rgba(181, 139, 86, .4)"
+          : "rgba(218, 91, 77, .74)";
         context.lineWidth = 2;
         context.beginPath();
-        if (route.safe && !watchedSafeRoute) {
+        if (route.safe && !watchedSafeRoute && !draftBlocked) {
           context.arc(0, 0, 7, 0, Math.PI * 2);
         } else {
           context.moveTo(-4, -4);
@@ -1966,9 +2094,9 @@
       isAligned = receiverHit !== null;
       if (isAligned) {
         corridorsRevealed = true;
-        safeRouteCompromised = isSafeRouteWatched();
+        safeRouteCompromised = noSafeRouteAvailable();
         isRouteSafe = !safeRouteCompromised;
-        status = isRouteSafe ? "SAFE ROUTE IDENTIFIED" : "SENTRY COVERS SAFE ROUTE";
+        status = isRouteSafe ? "SAFE ROUTE IDENTIFIED" : safeRouteBlockMessage();
         if (isRouteSafe) safeRouteKnown = true;
       } else {
         guidePaths.push({ start: prism, end: CINDER_RECEIVER });

@@ -302,6 +302,10 @@ button { font: inherit; }
 .sentry-status.is-danger { color: #ed8270; text-shadow: 0 0 9px rgba(222, 77, 63, .3); }
 .sentry-status.is-watching { color: #e2b16d; text-shadow: 0 0 8px rgba(226, 177, 109, .22); }
 .sentry-status.is-clear { color: #aaa194; }
+.draft-status { display: block; margin-top: 4px; color: #aaa194; font: 5px/1.45 var(--mono); letter-spacing: .04em; }
+.draft-status.is-active { color: #ed8270; text-shadow: 0 0 8px rgba(222, 77, 63, .28); }
+.draft-status.is-warning { color: #e2b16d; text-shadow: 0 0 8px rgba(226, 177, 109, .22); }
+.draft-status.is-clear { color: #aaa194; }
 
 .scene-footer { left: 5.2%; bottom: 5.2%; right: 5.2%; display: flex; justify-content: space-between; color: rgba(226, 214, 194, .68); font-size: clamp(6px, .64vw, 8px); letter-spacing: .11em; pointer-events: none; }
 .coordinate span { color: #d7814c; padding: 0 4px; }
@@ -429,6 +433,7 @@ button { font: inherit; }
   .prism-hint { margin-top: 4px; font-size: 5px; }
   .optic-status { margin-top: 4px; font-size: 5px; }
   .sentry-status { margin-top: 3px; font-size: 4px; }
+  .draft-status { margin-top: 3px; font-size: 4px; }
   .game-actions { right: 4%; bottom: 13%; gap: 5px; }
   .bellows-control { gap: 7px; padding: 7px; }
   .bellows-icon { width: 25px; height: 25px; }
