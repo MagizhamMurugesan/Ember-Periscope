@@ -24,7 +24,13 @@
     anvil: { warning: 3600, active: 2400, dormant: 6000, ignitionGrace: 750 },
     cinder: { warning: 3000, active: 2600, dormant: 4400, ignitionGrace: 750 }
   };
-  const LEVEL_PROGRESS_KEY = "ember-periscope-level-2-unlocked";
+  const LEVEL_PROGRESS_KEYS = {
+    anvil: "ember-periscope-level-2-unlocked",
+    cinder: "ember-periscope-level-3-unlocked"
+  };
+  const NEXT_LEVELS = { bellows: "anvil", anvil: "cinder" };
+  const MUSIC_CHORD_ROOTS = [110, 82.41, 98, 73.42];
+  const MUSIC_MELODY = [440, 0, 523.25, 659.25, 0, 587.33, 523.25, 0, 392, 0, 440, 587.33, 0, 523.25, 440, 0];
   const GRAVITY_DIRECTIONS = [
     { label: "DOWN", arrow: "↓", x: 0, y: 1 },
     { label: "LEFT", arrow: "←", x: -1, y: 0 },
@@ -157,6 +163,7 @@
     ]
   };
   const TUTORIAL_EXIT = { x: 165, y: 600, radius: 22 };
+  const ADVANCED_EXIT = { x: 1095, y: 605, radius: 22 };
   const TUTORIAL_STEPS = [
     {
       title: "Rotate the prism stalks",
@@ -184,6 +191,7 @@
   const menuScreen = document.getElementById("main-menu");
   const gameScreen = document.getElementById("game-screen");
   const playButton = document.getElementById("play-button");
+  const musicToggle = document.getElementById("music-toggle");
   const controlsButton = document.getElementById("controls-button");
   const controlsDialog = document.getElementById("controls-dialog");
   const closeControlsButton = document.getElementById("close-controls");
@@ -232,6 +240,7 @@
   const winMessage = document.getElementById("win-message");
   const nextLevelButton = document.getElementById("next-level-button");
   const winMenuButton = document.getElementById("win-menu-button");
+  const winKicker = document.querySelector(".win-kicker");
   const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
 
   let pixelRatio = 1;
@@ -241,7 +250,8 @@
   let particles = [];
   let embers = [];
   let selectedLevel = "bellows";
-  let levelTwoUnlocked = loadLevelProgress();
+  let levelTwoUnlocked = loadLevelProgress("anvil");
+  let levelThreeUnlocked = loadLevelProgress("cinder");
   let heldKeys = new Set();
   let selectedPrism = 0;
   let activePrismDrag = null;
@@ -266,6 +276,13 @@
   let audioContext = null;
   let audioResumePending = false;
   let audioEnabled = typeof AudioContextConstructor === "function";
+  let musicEnabled = typeof AudioContextConstructor === "function";
+  let musicGain = null;
+  let musicGainActive = false;
+  let musicTimer = null;
+  let nextMusicTime = 0;
+  let musicStep = 0;
+  let screenTransitionTimer = null;
   let previousCollisionType = null;
   let lastPlayerCollisionType = null;
   let collisionStatusUntil = 0;
@@ -310,27 +327,29 @@
     }
   };
 
-  function loadLevelProgress() {
+  function loadLevelProgress(levelId) {
     try {
-      return window.localStorage.getItem(LEVEL_PROGRESS_KEY) === "true";
+      return window.localStorage.getItem(LEVEL_PROGRESS_KEYS[levelId]) === "true";
     } catch (error) {
       console.warn("Saved level progress could not be read.", error);
       return false;
     }
   }
 
-  function saveLevelProgress() {
+  function saveLevelProgress(levelId) {
     try {
-      window.localStorage.setItem(LEVEL_PROGRESS_KEY, "true");
+      window.localStorage.setItem(LEVEL_PROGRESS_KEYS[levelId], "true");
     } catch (error) {
-      console.error("Level 2 was unlocked for this session, but progress could not be saved.", error);
+      console.error(`${levels[levelId].title} was unlocked for this session, but progress could not be saved.`, error);
     }
   }
 
   function updateLevelAvailability() {
     for (const levelButton of levelButtons) {
-      if (levelButton.dataset.level !== "anvil") continue;
-      const locked = !levelTwoUnlocked;
+      const levelId = levelButton.dataset.level;
+      const locked = levelId === "anvil" && !levelTwoUnlocked ||
+        levelId === "cinder" && !levelThreeUnlocked;
+      if (levelId === "bellows") continue;
       const label = levelButton.querySelector(".level-copy small");
       levelButton.disabled = locked;
       levelButton.setAttribute("aria-disabled", String(locked));
@@ -348,23 +367,110 @@
       : audioEnabled ? "Mute sound effects" : "Enable sound effects");
   }
 
-  function activateAudio() {
-    if (!audioEnabled || typeof AudioContextConstructor !== "function") return;
-    if (!audioContext) audioContext = new AudioContextConstructor();
-    if (audioContext.state !== "suspended" || audioResumePending) return;
+  function updateMusicToggle() {
+    const supported = typeof AudioContextConstructor === "function";
+    musicToggle.disabled = !supported;
+    musicToggle.textContent = supported ? musicEnabled ? "♫ MUSIC ON" : "♫ MUSIC OFF" : "MUSIC N/A";
+    musicToggle.setAttribute("aria-pressed", String(musicEnabled));
+    musicToggle.setAttribute("aria-label", !supported
+      ? "Background music unavailable"
+      : musicEnabled ? "Mute background music" : "Enable background music");
+  }
 
-    audioResumePending = true;
-    audioContext.resume().then(
-      () => {
-        audioResumePending = false;
-      },
-      (error) => {
-        audioResumePending = false;
-        audioEnabled = false;
-        console.error("Unable to resume Ember Periscope sound effects.", error);
-        updateSoundToggle();
+  function activateAudio() {
+    if ((!audioEnabled && !musicEnabled) || typeof AudioContextConstructor !== "function") return;
+    if (!audioContext) audioContext = new AudioContextConstructor();
+    if (audioContext.state === "suspended" && !audioResumePending) {
+      audioResumePending = true;
+      audioContext.resume().then(
+        () => {
+          audioResumePending = false;
+          if (musicEnabled && musicTimer === null) startMusic();
+        },
+        (error) => {
+          audioResumePending = false;
+          audioEnabled = false;
+          musicEnabled = false;
+          console.error("Unable to resume Ember Periscope audio.", error);
+          updateSoundToggle();
+          updateMusicToggle();
+        }
+      );
+    }
+    if (musicEnabled) startMusic();
+  }
+
+  function scheduleMusicNote(frequency, start, duration, volume, waveform) {
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.type = waveform;
+    oscillator.frequency.setValueAtTime(frequency, start);
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.linearRampToValueAtTime(volume, start + .16);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
+    oscillator.connect(gain);
+    gain.connect(musicGain);
+    oscillator.start(start);
+    oscillator.stop(start + duration + .02);
+  }
+
+  function scheduleMusic() {
+    musicTimer = null;
+    if (!musicEnabled || !audioContext || audioContext.state !== "running") return;
+
+    const now = audioContext.currentTime;
+    if (nextMusicTime < now) nextMusicTime = now + .08;
+    while (nextMusicTime < now + .9) {
+      const step = musicStep % MUSIC_MELODY.length;
+      const chord = MUSIC_CHORD_ROOTS[Math.floor(step / 4) % MUSIC_CHORD_ROOTS.length];
+      if (step % 4 === 0) {
+        scheduleMusicNote(chord, nextMusicTime, 2.15, .034, "sine");
+        scheduleMusicNote(chord * 1.5, nextMusicTime, 2.05, .016, "sine");
+        scheduleMusicNote(chord * 2, nextMusicTime, 1.9, .009, "triangle");
       }
-    );
+      const melody = MUSIC_MELODY[step];
+      if (melody) scheduleMusicNote(melody, nextMusicTime, .58, .008, "sine");
+      musicStep++;
+      nextMusicTime += .6;
+    }
+    musicTimer = window.setTimeout(scheduleMusic, 220);
+  }
+
+  function startMusic() {
+    if (!musicEnabled || !audioContext || audioContext.state !== "running") return;
+    if (!musicGain) {
+      musicGain = audioContext.createGain();
+      musicGain.connect(audioContext.destination);
+    }
+    if (!musicGainActive) {
+      musicGain.gain.cancelScheduledValues(audioContext.currentTime);
+      musicGain.gain.setTargetAtTime(.72, audioContext.currentTime, .45);
+      musicGainActive = true;
+    }
+    if (musicTimer === null) {
+      nextMusicTime = audioContext.currentTime + .08;
+      musicTimer = window.setTimeout(scheduleMusic, 0);
+    }
+  }
+
+  function stopMusic() {
+    if (musicTimer !== null) {
+      window.clearTimeout(musicTimer);
+      musicTimer = null;
+    }
+    if (musicGain && audioContext && musicGainActive) {
+      musicGain.gain.cancelScheduledValues(audioContext.currentTime);
+      musicGain.gain.setTargetAtTime(.0001, audioContext.currentTime, .12);
+      musicGainActive = false;
+    }
+  }
+
+  function toggleMusic() {
+    if (typeof AudioContextConstructor !== "function") return;
+    musicEnabled = !musicEnabled;
+    updateMusicToggle();
+    if (musicEnabled) activateAudio();
+    else stopMusic();
   }
 
   function playTone(startFrequency, endFrequency, duration, waveform, volume, delay = 0) {
@@ -653,7 +759,7 @@
   }
 
   function drawFurnace(time) {
-    const glow = .84 + Math.sin(time * .003) * .08 + bellowsPulse * .22;
+    const glow = .84 + Math.sin(time * .003) * .08 + Math.sin(time * .017) * .018 + bellowsPulse * .22;
     const halo = context.createRadialGradient(920, 363, 18, 920, 363, 320);
     halo.addColorStop(0, `rgba(255, 116, 46, ${.25 * glow})`);
     halo.addColorStop(.42, `rgba(218, 74, 28, ${.1 * glow})`);
@@ -1054,6 +1160,14 @@
     context.translate(player.x, player.y - bob);
     context.scale(player.facing * depthScale, depthScale);
 
+    const warmth = context.createRadialGradient(0, -57, 8, 0, -57, 67);
+    warmth.addColorStop(0, playerDetected ? "rgba(239, 79, 57, .2)" : "rgba(236, 148, 72, .12)");
+    warmth.addColorStop(1, "rgba(236, 148, 72, 0)");
+    context.fillStyle = warmth;
+    context.beginPath();
+    context.ellipse(0, -57, 43, 62, 0, 0, Math.PI * 2);
+    context.fill();
+
     if (playerDetected) {
       context.fillStyle = `rgba(218, 66, 54, ${.1 + (Math.sin(time * .012) + 1) * .035})`;
       context.beginPath();
@@ -1374,6 +1488,7 @@
 
   function updateGameHud() {
     const now = performance.now();
+    const exitRoute = selectedLevel === "bellows" ? null : advancedExitRoute();
     const playerInIgnition = draftHazards.some((hazard) =>
       hazard.phase === "active" &&
       hazard.phaseElapsed < DRAFT_TIMINGS[selectedLevel].ignitionGrace &&
@@ -1431,8 +1546,14 @@
       objective = "BREAK SENTRY SIGHT, THEN FOLLOW THE GOLD ROUTE";
     } else if (!beamAligned) {
       objective = `ALIGN ALL ${activePrisms().length} PRISM NODES`;
+    } else if (exitRoute && !isSafeRouteOpen(exitRoute)) {
+      objective = "WAIT FOR THE EAST EXIT ROUTE TO CLEAR";
     } else if (safeRouteCompromised) {
       objective = "WAIT FOR A CLEAR PASSAGE";
+    } else if (selectedLevel === "anvil") {
+      objective = "FOLLOW THE GOLD SLAG WALK TO THE EAST EXIT";
+    } else if (selectedLevel === "cinder") {
+      objective = "FOLLOW THE GOLD CINDER CAUSEWAY TO THE EAST EXIT";
     } else {
       objective = "FOLLOW GOLD · AVOID SENTRY SIGHT AND ACTIVE DRAFTS";
     }
@@ -1491,8 +1612,8 @@
     tutorialNextButton.disabled = !tutorialCanAdvance;
   }
 
-  function isPlayerNearSafePassage() {
-    const route = activeCorridorRoutes().find((candidate) => candidate.safe);
+  function isPlayerNearSafePassage(route = activeCorridorRoutes().find((candidate) => candidate.safe)) {
+    if (!route) return false;
     for (let index = 1; index < route.points.length; index++) {
       const start = route.points[index - 1];
       const end = route.points[index];
@@ -1509,8 +1630,26 @@
     return false;
   }
 
+  function advancedExitRoute() {
+    return activeCorridorRoutes().find((route) => {
+      if (!route.safe) return false;
+      const end = route.points[route.points.length - 1];
+      return end.x === ADVANCED_EXIT.x && end.y === ADVANCED_EXIT.y;
+    });
+  }
+
   function updateTutorial() {
-    if (selectedLevel !== "bellows" || tutorialPanel.hidden || levelCompleted) return;
+    if (levelCompleted || levelFailed) return;
+    if (selectedLevel !== "bellows") {
+      const route = advancedExitRoute();
+      if (safeRouteKnown && route && !playerDetected && isSafeRouteOpen(route) &&
+          isPlayerNearSafePassage(route) &&
+          Math.hypot(player.x - ADVANCED_EXIT.x, player.y - ADVANCED_EXIT.y) <= ADVANCED_EXIT.radius) {
+        completeLevel();
+      }
+      return;
+    }
+    if (tutorialPanel.hidden) return;
 
     const distanceMoved = tutorialLastPlayerPosition
       ? Math.hypot(player.x - tutorialLastPlayerPosition.x, player.y - tutorialLastPlayerPosition.y)
@@ -1566,17 +1705,27 @@
     playFeedback("complete");
     updateTutorialPanel();
 
+    const nextLevelId = NEXT_LEVELS[selectedLevel];
     if (selectedLevel === "bellows") {
       levelTwoUnlocked = true;
-      saveLevelProgress();
-      updateLevelAvailability();
+      saveLevelProgress("anvil");
       winTitle.textContent = "The passage is yours.";
       winMessage.textContent = "You reached the exit through the verified safe passage. The Anvil Chamber is now unlocked.";
-      nextLevelButton.hidden = false;
+    } else if (selectedLevel === "anvil") {
+      levelThreeUnlocked = true;
+      saveLevelProgress("cinder");
+      winTitle.textContent = "The Anvil Chamber is clear.";
+      winMessage.textContent = "You aligned the four-node array and crossed the Slag Walk. The Cinder Vault is now unlocked.";
+    } else {
+      winTitle.textContent = "The old fire answers.";
+      winMessage.textContent = "You crossed the Cinder Causeway and completed the foundry run.";
     }
+    updateLevelAvailability();
+    winKicker.textContent = `${levelDepth.textContent} · COMPLETE`;
+    nextLevelButton.hidden = !nextLevelId;
     failureOverlay.hidden = true;
     winOverlay.hidden = false;
-    nextLevelButton.focus();
+    (nextLevelId ? nextLevelButton : winMenuButton).focus();
   }
 
   function approach(value, target, amount) {
@@ -2155,9 +2304,13 @@
     }
   }
 
-  function drawTutorialExit(time) {
-    if (selectedLevel !== "bellows" || tutorialStep < 4) return;
-    const isClear = safeRouteKnown && !safeRouteCompromised && !playerDetected;
+  function drawLevelExit(time) {
+    if (selectedLevel === "bellows" && tutorialStep < 4) return;
+    if (selectedLevel !== "bellows" && !safeRouteKnown) return;
+    const exit = selectedLevel === "bellows" ? TUTORIAL_EXIT : ADVANCED_EXIT;
+    const route = selectedLevel === "bellows" ? LEVEL_ONE_ROUTES[0] : advancedExitRoute();
+    if (!route) return;
+    const isClear = safeRouteKnown && isSafeRouteOpen(route) && !playerDetected;
     const color = isClear ? "#f0bf76" : "#d96f64";
     const pulse = 9 + Math.sin(time * .006) * 2;
     context.save();
@@ -2168,19 +2321,19 @@
     context.shadowColor = color;
     context.shadowBlur = isClear ? 10 : 4;
     context.beginPath();
-    context.arc(TUTORIAL_EXIT.x, TUTORIAL_EXIT.y, pulse, 0, Math.PI * 2);
+    context.arc(exit.x, exit.y, pulse, 0, Math.PI * 2);
     context.stroke();
-    roundedRect(TUTORIAL_EXIT.x - 8, TUTORIAL_EXIT.y - 21, 16, 19, 3);
+    roundedRect(exit.x - 8, exit.y - 21, 16, 19, 3);
     context.fill();
     context.stroke();
     context.shadowBlur = 0;
     context.fillStyle = color;
     context.beginPath();
-    context.arc(TUTORIAL_EXIT.x + 3, TUTORIAL_EXIT.y - 11, 1.2, 0, Math.PI * 2);
+    context.arc(exit.x + 3, exit.y - 11, 1.2, 0, Math.PI * 2);
     context.fill();
     context.font = '7px "DM Mono", monospace';
     context.textAlign = "center";
-    context.fillText("EXIT", TUTORIAL_EXIT.x, TUTORIAL_EXIT.y + 21);
+    context.fillText("EXIT", exit.x, exit.y + 21);
     context.restore();
   }
 
@@ -2569,7 +2722,7 @@
     drawFurnace(time);
     drawAmbient(time);
     if (!gameScreen.hidden) {
-      if (!levelCompleted && !levelFailed) {
+      if (!levelCompleted && !levelFailed && !gameScreen.classList.contains("is-transitioning-out")) {
         updateGravity(delta);
         updateSentries(delta);
         updatePlayer(delta);
@@ -2592,7 +2745,7 @@
       drawMovableObjects();
       updateTutorial();
       updateGameHud();
-      drawTutorialExit(time);
+      drawLevelExit(time);
       drawMoveTarget(time);
       drawPlayer(time, player.isMoving);
     }
@@ -2602,9 +2755,27 @@
     window.requestAnimationFrame(draw);
   }
 
+  function transitionScreens(outgoing, incoming) {
+    if (screenTransitionTimer !== null) window.clearTimeout(screenTransitionTimer);
+    incoming.hidden = false;
+    incoming.classList.remove("is-transitioning-out");
+    incoming.classList.add("is-transitioning-in");
+    outgoing.classList.remove("is-transitioning-in");
+    window.requestAnimationFrame(() => {
+      incoming.classList.remove("is-transitioning-in");
+      outgoing.classList.add("is-transitioning-out");
+    });
+    screenTransitionTimer = window.setTimeout(() => {
+      outgoing.hidden = true;
+      outgoing.classList.remove("is-transitioning-out");
+      screenTransitionTimer = null;
+    }, 300);
+  }
+
   function selectLevel(levelId) {
     const level = levels[levelId];
-    if (!level || (levelId === "anvil" && !levelTwoUnlocked)) return;
+    if (!level || (levelId === "anvil" && !levelTwoUnlocked) ||
+        (levelId === "cinder" && !levelThreeUnlocked)) return;
     selectedLevel = levelId;
     selectedLevelLabel.textContent = level.label;
     for (const levelButton of levelButtons) {
@@ -2615,7 +2786,8 @@
   }
 
   function startGame() {
-    if (selectedLevel === "anvil" && !levelTwoUnlocked) return;
+    if ((selectedLevel === "anvil" && !levelTwoUnlocked) ||
+        (selectedLevel === "cinder" && !levelThreeUnlocked)) return;
     activateAudio();
     const level = levels[selectedLevel];
     clearPlayerInput();
@@ -2669,7 +2841,7 @@
     tutorialPanel.hidden = selectedLevel !== "bellows";
     tutorialPanel.classList.remove("is-complete");
     const startAngles = selectedLevel === "anvil"
-      ? [150, 156, 60, 60]
+      ? [58, 75, 111, 111]
       : [70, 108, 55, 60];
     PRISMS.forEach((prism, index) => {
       prism.angle = startAngles[index] * Math.PI / 180;
@@ -2688,8 +2860,7 @@
     levelTitle.textContent = level.title;
     levelDescription.textContent = level.description;
     levelDepth.textContent = level.depth;
-    menuScreen.hidden = true;
-    gameScreen.hidden = false;
+    transitionScreens(menuScreen, gameScreen);
     updateTutorialPanel();
     updateGameHud();
     button.focus();
@@ -2703,19 +2874,22 @@
     player.isMoving = false;
     levelCompleted = false;
     gameScreen.classList.remove("is-level-complete");
-    gameScreen.hidden = true;
-    menuScreen.hidden = false;
+    transitionScreens(gameScreen, menuScreen);
     playButton.focus();
   }
 
   function startNextLevel() {
-    if (!levelCompleted || selectedLevel !== "bellows" || !levelTwoUnlocked) return;
-    selectLevel("anvil");
+    const nextLevelId = NEXT_LEVELS[selectedLevel];
+    if (!levelCompleted || !nextLevelId ||
+        (nextLevelId === "anvil" && !levelTwoUnlocked) ||
+        (nextLevelId === "cinder" && !levelThreeUnlocked)) return;
+    selectLevel(nextLevelId);
     startGame();
   }
 
   function openControls() {
     clearPlayerInput();
+    activateAudio();
     controlsDialog.hidden = false;
     closeControlsButton.focus();
   }
@@ -2743,6 +2917,7 @@
     levelButton.addEventListener("click", () => selectLevel(levelButton.dataset.level));
   }
   updateLevelAvailability();
+  musicToggle.addEventListener("click", toggleMusic);
   soundToggle.addEventListener("click", toggleSound);
   for (const prismButton of prismButtons) {
     prismButton.addEventListener("click", () => selectPrism(Number(prismButton.dataset.prism)));
@@ -2859,6 +3034,7 @@
   window.addEventListener("blur", clearPlayerInput);
   window.addEventListener("resize", resizeCanvas);
   updateSoundToggle();
+  updateMusicToggle();
   createEmbers();
   resizeCanvas();
 })();
