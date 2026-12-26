@@ -8,6 +8,12 @@
   const PLAYER_GROUND_Y = 548;
   const PLAYER_SPEED = 245;
   const MOVEMENT_KEYS = new Set(["ArrowLeft", "KeyA", "ArrowRight", "KeyD"]);
+  const HEARTH_SOURCE = { x: 930, y: 340 };
+  const CINDER_RECEIVER = { x: 305, y: 250 };
+  const PRISMS = [
+    { x: 760, y: 340, baseY: 512, angle: 70 * Math.PI / 180 },
+    { x: 570, y: 460, baseY: 512, angle: 108 * Math.PI / 180 }
+  ];
   const canvas = document.getElementById("game-canvas");
   const context = canvas.getContext("2d");
   const menuScreen = document.getElementById("main-menu");
@@ -28,6 +34,9 @@
   const heatFill = document.getElementById("heat-fill");
   const heatTrack = document.querySelector(".heat-track");
   const heatCaption = document.getElementById("heat-caption");
+  const prismButtons = [...document.querySelectorAll(".prism-select")];
+  const prismAngleOutputs = PRISMS.map((_, index) => document.getElementById(`prism-angle-${index}`));
+  const opticStatus = document.getElementById("optic-status");
 
   let pixelRatio = 1;
   let heat = 68;
@@ -37,6 +46,9 @@
   let embers = [];
   let selectedLevel = "bellows";
   let heldKeys = new Set();
+  let selectedPrism = 0;
+  let activePrismDrag = null;
+  let beamAligned = false;
   const player = {
     x: 700,
     facing: 1,
@@ -49,7 +61,7 @@
       label: "01 / THE BELLOWS ROOM",
       title: "The Bellows Room",
       depth: "DEPTH 03",
-      description: "Keep the heart of the forge alive."
+      description: "Guide the hearth-light through both prisms to the cinder lens."
     },
     anvil: {
       label: "02 / THE ANVIL CHAMBER",
@@ -483,6 +495,300 @@
     return player.isMoving;
   }
 
+  function normalizePrismAngle(angle) {
+    return ((angle % Math.PI) + Math.PI) % Math.PI;
+  }
+
+  function reflectRay(direction, normalAngle) {
+    const normalX = Math.cos(normalAngle);
+    const normalY = Math.sin(normalAngle);
+    const projection = direction.x * normalX + direction.y * normalY;
+    return {
+      x: direction.x - 2 * projection * normalX,
+      y: direction.y - 2 * projection * normalY
+    };
+  }
+
+  function rayCircleIntersection(origin, direction, center, radius) {
+    const toCenterX = center.x - origin.x;
+    const toCenterY = center.y - origin.y;
+    const projection = toCenterX * direction.x + toCenterY * direction.y;
+    if (projection < 0) return null;
+    const perpendicularSquared = toCenterX ** 2 + toCenterY ** 2 - projection ** 2;
+    const radiusSquared = radius ** 2;
+    if (perpendicularSquared > radiusSquared) return null;
+    const offset = Math.sqrt(radiusSquared - perpendicularSquared);
+    const distance = projection - offset >= 0 ? projection - offset : projection + offset;
+    if (distance < 0) return null;
+    return {
+      x: origin.x + direction.x * distance,
+      y: origin.y + direction.y * distance
+    };
+  }
+
+  function rayEndpoint(origin, direction, distance) {
+    return {
+      x: origin.x + direction.x * distance,
+      y: origin.y + direction.y * distance
+    };
+  }
+
+  function drawBeam(start, end, time) {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const length = Math.hypot(dx, dy);
+    if (length < 1) return;
+
+    context.save();
+    context.lineCap = "round";
+    context.beginPath();
+    context.moveTo(start.x, start.y);
+    context.lineTo(end.x, end.y);
+    context.strokeStyle = "rgba(255, 117, 52, .48)";
+    context.lineWidth = 8;
+    context.shadowColor = "#ff783c";
+    context.shadowBlur = 16 + Math.sin(time * .006) * 3;
+    context.stroke();
+    context.shadowBlur = 4;
+    context.strokeStyle = "#ffb667";
+    context.lineWidth = 3;
+    context.stroke();
+    context.shadowBlur = 0;
+    context.strokeStyle = "#fff0bf";
+    context.lineWidth = 1.2;
+    context.stroke();
+
+    const arrowDistance = length * .73;
+    const arrowX = start.x + dx / length * arrowDistance;
+    const arrowY = start.y + dy / length * arrowDistance;
+    const angle = Math.atan2(dy, dx);
+    context.fillStyle = "#fff0bf";
+    context.beginPath();
+    context.moveTo(arrowX + Math.cos(angle) * 7, arrowY + Math.sin(angle) * 7);
+    context.lineTo(arrowX + Math.cos(angle + 2.5) * 5, arrowY + Math.sin(angle + 2.5) * 5);
+    context.lineTo(arrowX + Math.cos(angle - 2.5) * 5, arrowY + Math.sin(angle - 2.5) * 5);
+    context.closePath();
+    context.fill();
+    context.restore();
+  }
+
+  function drawPrismStand(prism, time) {
+    context.save();
+    context.lineCap = "round";
+    context.beginPath();
+    context.moveTo(prism.x, prism.baseY - 5);
+    context.lineTo(prism.x, prism.y + 10);
+    context.strokeStyle = "#1c201f";
+    context.lineWidth = 12;
+    context.stroke();
+    context.strokeStyle = "#705d42";
+    context.lineWidth = 7;
+    context.stroke();
+    context.strokeStyle = "#b69666";
+    context.lineWidth = 2;
+    context.stroke();
+
+    context.fillStyle = "#242725";
+    roundedRect(prism.x - 25, prism.baseY - 5, 50, 12, 3);
+    context.fill();
+    context.fillStyle = "#907654";
+    context.fillRect(prism.x - 20, prism.baseY - 5, 40, 2);
+    for (const offset of [-16, 16]) {
+      context.fillStyle = "#c2a073";
+      context.beginPath();
+      context.arc(prism.x + offset, prism.baseY + 1, 1.7, 0, Math.PI * 2);
+      context.fill();
+    }
+
+    const selected = PRISMS.indexOf(prism) === selectedPrism;
+    const glow = .18 + Math.sin(time * .004) * .06;
+    const halo = context.createRadialGradient(prism.x, prism.y, 3, prism.x, prism.y, 48);
+    halo.addColorStop(0, `rgba(255, 156, 77, ${selected ? .27 + glow : .13})`);
+    halo.addColorStop(1, "rgba(255, 119, 49, 0)");
+    context.fillStyle = halo;
+    context.beginPath();
+    context.arc(prism.x, prism.y, 48, 0, Math.PI * 2);
+    context.fill();
+
+    context.strokeStyle = selected ? `rgba(255, 194, 123, ${.55 + glow})` : "rgba(190, 163, 120, .44)";
+    context.lineWidth = selected ? 2 : 1;
+    context.beginPath();
+    context.arc(prism.x, prism.y, selected ? 28 : 23, 0, Math.PI * 2);
+    context.stroke();
+    context.fillStyle = "#252927";
+    context.beginPath();
+    context.arc(prism.x, prism.y, 8, 0, Math.PI * 2);
+    context.fill();
+
+    context.save();
+    context.translate(prism.x, prism.y);
+    context.rotate(prism.angle + Math.PI / 2);
+    const crystal = context.createLinearGradient(-22, -9, 22, 9);
+    crystal.addColorStop(0, "#71553c");
+    crystal.addColorStop(.28, "#e5bd78");
+    crystal.addColorStop(.52, "#fff0bd");
+    crystal.addColorStop(.78, "#c98b55");
+    crystal.addColorStop(1, "#594633");
+    context.fillStyle = crystal;
+    context.strokeStyle = "#292723";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(-23, 0);
+    context.lineTo(-15, -8);
+    context.lineTo(15, -8);
+    context.lineTo(23, 0);
+    context.lineTo(15, 8);
+    context.lineTo(-15, 8);
+    context.closePath();
+    context.fill();
+    context.stroke();
+    context.strokeStyle = "rgba(255, 245, 207, .8)";
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(-12, -3);
+    context.lineTo(11, -3);
+    context.stroke();
+    context.restore();
+
+    context.fillStyle = "#e7c68e";
+    context.beginPath();
+    context.arc(prism.x, prism.y, 2.2, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+
+  function drawCinderReceiver(time, isLit) {
+    const glow = isLit ? .24 + (Math.sin(time * .005) + 1) * .08 : .05;
+    const light = context.createRadialGradient(CINDER_RECEIVER.x, CINDER_RECEIVER.y, 2, CINDER_RECEIVER.x, CINDER_RECEIVER.y, 66);
+    light.addColorStop(0, `rgba(255, 174, 88, ${glow})`);
+    light.addColorStop(1, "rgba(231, 103, 45, 0)");
+    context.fillStyle = light;
+    context.beginPath();
+    context.arc(CINDER_RECEIVER.x, CINDER_RECEIVER.y, 66, 0, Math.PI * 2);
+    context.fill();
+
+    context.save();
+    context.translate(CINDER_RECEIVER.x, CINDER_RECEIVER.y);
+    context.strokeStyle = isLit ? "#f0b970" : "#877454";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.arc(0, 0, 25, 0, Math.PI * 2);
+    context.stroke();
+    context.lineWidth = 1;
+    context.beginPath();
+    context.arc(0, 0, 18, 0, Math.PI * 2);
+    context.stroke();
+    context.strokeStyle = "rgba(226, 190, 132, .58)";
+    context.beginPath();
+    context.moveTo(-34, 0);
+    context.lineTo(-24, 0);
+    context.moveTo(24, 0);
+    context.lineTo(34, 0);
+    context.moveTo(0, -34);
+    context.lineTo(0, -24);
+    context.moveTo(0, 24);
+    context.lineTo(0, 34);
+    context.stroke();
+    context.fillStyle = isLit ? "#ffe0a2" : "#927450";
+    context.beginPath();
+    context.moveTo(0, -11);
+    context.lineTo(8, 0);
+    context.lineTo(0, 11);
+    context.lineTo(-8, 0);
+    context.closePath();
+    context.fill();
+    context.restore();
+  }
+
+  function setBeamAligned(isAligned) {
+    if (beamAligned === isAligned) return;
+    beamAligned = isAligned;
+    opticStatus.textContent = isAligned ? "CINDER LENS CHARGED" : "AIM BOTH PRISMS";
+    opticStatus.classList.toggle("is-aligned", isAligned);
+  }
+
+  function drawPeriscope(time) {
+    const incoming = { x: -1, y: 0 };
+    const firstReflection = reflectRay(incoming, PRISMS[0].angle);
+    const secondHit = rayCircleIntersection(PRISMS[0], firstReflection, PRISMS[1], 23);
+    const segments = [{ start: HEARTH_SOURCE, end: PRISMS[0] }];
+    let isAligned = false;
+
+    if (secondHit) {
+      segments.push({ start: PRISMS[0], end: secondHit });
+      const outgoing = reflectRay(firstReflection, PRISMS[1].angle);
+      const receiverHit = rayCircleIntersection(secondHit, outgoing, CINDER_RECEIVER, 23);
+      segments.push({
+        start: secondHit,
+        end: receiverHit || rayEndpoint(secondHit, outgoing, 440)
+      });
+      isAligned = receiverHit !== null;
+    } else {
+      segments.push({
+        start: PRISMS[0],
+        end: rayEndpoint(PRISMS[0], firstReflection, 440)
+      });
+    }
+
+    setBeamAligned(isAligned);
+
+    context.save();
+    context.lineCap = "round";
+    context.beginPath();
+    context.moveTo(PRISMS[0].x, PRISMS[0].baseY + 1);
+    context.quadraticCurveTo(665, 525, PRISMS[1].x, PRISMS[1].baseY + 1);
+    context.strokeStyle = "#1c1e1c";
+    context.lineWidth = 9;
+    context.stroke();
+    context.strokeStyle = "#806346";
+    context.lineWidth = 3;
+    context.stroke();
+    context.restore();
+
+    drawCinderReceiver(time, isAligned);
+    for (const segment of segments) drawBeam(segment.start, segment.end, time);
+    for (const prism of PRISMS) drawPrismStand(prism, time);
+  }
+
+  function updatePrismControls() {
+    for (let index = 0; index < PRISMS.length; index++) {
+      const selected = index === selectedPrism;
+      prismButtons[index].classList.toggle("is-selected", selected);
+      prismButtons[index].setAttribute("aria-pressed", String(selected));
+      const degrees = Math.round(PRISMS[index].angle * 180 / Math.PI) % 180;
+      prismAngleOutputs[index].textContent = `${String(degrees).padStart(3, "0")}°`;
+    }
+  }
+
+  function selectPrism(index) {
+    if (index < 0 || index >= PRISMS.length) return;
+    selectedPrism = index;
+    updatePrismControls();
+  }
+
+  function rotateSelectedPrism(direction) {
+    PRISMS[selectedPrism].angle = normalizePrismAngle(PRISMS[selectedPrism].angle + direction * 3 * Math.PI / 180);
+    updatePrismControls();
+  }
+
+  function canvasPoint(event) {
+    const bounds = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - bounds.left) * WIDTH / bounds.width,
+      y: (event.clientY - bounds.top) * HEIGHT / bounds.height
+    };
+  }
+
+  function prismAtPoint(point) {
+    for (let index = PRISMS.length - 1; index >= 0; index--) {
+      const prism = PRISMS[index];
+      const distance = Math.hypot(point.x - prism.x, point.y - prism.y);
+      const onStalk = Math.abs(point.x - prism.x) < 14 && point.y > prism.y && point.y < prism.baseY;
+      if (distance < 34 || onStalk) return index;
+    }
+    return -1;
+  }
+
   function drawAmbient(time) {
     const floor = context.createLinearGradient(0, 488, 0, HEIGHT);
     floor.addColorStop(0, "#29251f");
@@ -598,7 +904,10 @@
     drawAmbient(time);
     drawBellows(time);
     drawAnvil();
-    if (!gameScreen.hidden) drawPlayer(time, updatePlayer(delta));
+    if (!gameScreen.hidden) {
+      drawPeriscope(time);
+      drawPlayer(time, updatePlayer(delta));
+    }
     drawSparks(delta);
     drawEmbers(delta, time);
     bellowsPulse = Math.max(0, bellowsPulse - delta / 750);
@@ -620,6 +929,11 @@
   function startGame() {
     const level = levels[selectedLevel];
     heldKeys.clear();
+    PRISMS[0].angle = 70 * Math.PI / 180;
+    PRISMS[1].angle = 108 * Math.PI / 180;
+    selectPrism(0);
+    setBeamAligned(false);
+    updatePrismControls();
     player.x = 700;
     player.facing = 1;
     player.walkPhase = 0;
@@ -665,6 +979,9 @@
   for (const levelButton of levelButtons) {
     levelButton.addEventListener("click", () => selectLevel(levelButton.dataset.level));
   }
+  for (const prismButton of prismButtons) {
+    prismButton.addEventListener("click", () => selectPrism(Number(prismButton.dataset.prism)));
+  }
   playButton.addEventListener("click", startGame);
   controlsButton.addEventListener("click", openControls);
   closeControlsButton.addEventListener("click", closeControls);
@@ -673,6 +990,42 @@
   controlsDialog.addEventListener("click", (event) => {
     if (event.target === controlsDialog) closeControls();
   });
+  canvas.addEventListener("pointerdown", (event) => {
+    if (gameScreen.hidden) return;
+    const point = canvasPoint(event);
+    const index = prismAtPoint(point);
+    if (index < 0) return;
+    selectPrism(index);
+    activePrismDrag = {
+      pointerId: event.pointerId,
+      index,
+      angleOffset: PRISMS[index].angle - Math.atan2(point.y - PRISMS[index].y, point.x - PRISMS[index].x)
+    };
+    canvas.setPointerCapture(event.pointerId);
+    canvas.style.cursor = "grabbing";
+    event.preventDefault();
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!activePrismDrag) {
+      if (!gameScreen.hidden) canvas.style.cursor = prismAtPoint(canvasPoint(event)) >= 0 ? "grab" : "default";
+      return;
+    }
+    if (activePrismDrag.pointerId !== event.pointerId) return;
+    const point = canvasPoint(event);
+    const prism = PRISMS[activePrismDrag.index];
+    const pointerAngle = Math.atan2(point.y - prism.y, point.x - prism.x);
+    prism.angle = normalizePrismAngle(pointerAngle + activePrismDrag.angleOffset);
+    updatePrismControls();
+    event.preventDefault();
+  });
+  const stopPrismDrag = (event) => {
+    if (activePrismDrag && activePrismDrag.pointerId === event.pointerId) {
+      activePrismDrag = null;
+      canvas.style.cursor = "default";
+    }
+  };
+  canvas.addEventListener("pointerup", stopPrismDrag);
+  canvas.addEventListener("pointercancel", stopPrismDrag);
   button.addEventListener("click", stoke);
   window.addEventListener("keydown", (event) => {
     if (event.code === "Escape" && !controlsDialog.hidden) {
@@ -682,6 +1035,19 @@
     if (MOVEMENT_KEYS.has(event.code) && !gameScreen.hidden && controlsDialog.hidden) {
       event.preventDefault();
       heldKeys.add(event.code);
+      return;
+    }
+    if (!gameScreen.hidden && controlsDialog.hidden &&
+        (event.code === "Digit1" || event.code === "Numpad1" ||
+         event.code === "Digit2" || event.code === "Numpad2")) {
+      event.preventDefault();
+      selectPrism(event.code.endsWith("1") ? 0 : 1);
+      return;
+    }
+    if (!gameScreen.hidden && controlsDialog.hidden &&
+        (event.code === "KeyQ" || event.code === "KeyE")) {
+      event.preventDefault();
+      rotateSelectedPrism(event.code === "KeyQ" ? -1 : 1);
       return;
     }
     if (event.code === "Space" && !gameScreen.hidden && controlsDialog.hidden &&
