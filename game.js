@@ -62,6 +62,8 @@
       points: [{ x: 735, y: 505 }, { x: 853, y: 548 }, { x: 1080, y: 612 }]
     }
   ];
+  const LEVEL_ONE_SENTRIES = SENTRIES.slice(0, 1);
+  const LEVEL_ONE_ROUTES = CORRIDOR_ROUTES.filter((route) => route.safe);
   const canvas = document.getElementById("game-canvas");
   const context = canvas.getContext("2d");
   const menuScreen = document.getElementById("main-menu");
@@ -120,8 +122,8 @@
     bellows: {
       label: "01 / THE BELLOWS ROOM",
       title: "The Bellows Room",
-      depth: "DEPTH 03",
-      description: "Reflect the hearth-light into the cinder lens to reveal the hidden corridors."
+      depth: "LEVEL 01",
+      description: "Turn both prisms to reveal the safe passage through the room."
     },
     anvil: {
       label: "02 / THE ANVIL CHAMBER",
@@ -138,6 +140,8 @@
   };
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const activeSentries = () => selectedLevel === "bellows" ? LEVEL_ONE_SENTRIES : SENTRIES;
+  const activeCorridorRoutes = () => selectedLevel === "bellows" ? LEVEL_ONE_ROUTES : CORRIDOR_ROUTES;
 
   function resizeCanvas() {
     const bounds = canvas.getBoundingClientRect();
@@ -581,7 +585,7 @@
   }
 
   function overlapsSentry(x, y) {
-    return SENTRIES.some((sentry) =>
+    return activeSentries().some((sentry) =>
       Math.hypot(x - sentry.x, y - sentry.y) < SENTRY_COLLISION_RADIUS
     );
   }
@@ -600,7 +604,7 @@
   }
 
   function updateSentries(delta) {
-    for (const sentry of SENTRIES) {
+    for (const sentry of activeSentries()) {
       const nextX = clamp(
         sentry.x + sentry.speed * sentry.direction * delta / 1000,
         sentry.minX,
@@ -618,7 +622,7 @@
   }
 
   function isSafeRouteWatched() {
-    const route = CORRIDOR_ROUTES.find((candidate) => candidate.safe);
+    const route = activeCorridorRoutes().find((candidate) => candidate.safe);
     for (let segment = 1; segment < route.points.length; segment++) {
       const start = route.points[segment - 1];
       const end = route.points[segment];
@@ -627,7 +631,7 @@
         const ratio = step / steps;
         const x = start.x + (end.x - start.x) * ratio;
         const y = start.y + (end.y - start.y) * ratio;
-        if (SENTRIES.some((sentry) => isInsideSentryCone(sentry, x, y))) return true;
+        if (activeSentries().some((sentry) => isInsideSentryCone(sentry, x, y))) return true;
       }
     }
     return false;
@@ -635,19 +639,22 @@
 
   function updateSentryState() {
     playerDetected = false;
-    for (const sentry of SENTRIES) {
+    for (const sentry of activeSentries()) {
       sentry.detecting = isInsideSentryCone(sentry, player.x, player.y);
       playerDetected = playerDetected || sentry.detecting;
     }
     safeRouteCompromised = corridorsRevealed && isSafeRouteWatched();
 
+    const patrolMessage = activeSentries().length === 1
+      ? "SENTRY ON PATROL · AVOID RED CONE"
+      : "PATROLS ACTIVE · AVOID RED CONES";
     const message = playerDetected
       ? "DETECTED · LEAVE THE RED CONE"
       : sentryBlocked
         ? "SENTRY BLOCKING YOUR WAY"
         : safeRouteCompromised
           ? "SENTRY WATCHING SAFE PASSAGE"
-          : "PATROLS ACTIVE · AVOID RED CONES";
+          : patrolMessage;
     if (message !== lastSentryStatus) {
       lastSentryStatus = message;
       sentryStatus.textContent = message;
@@ -1075,7 +1082,7 @@
   function drawCorridorRoutes(time) {
     if (!corridorsRevealed) return;
 
-    for (const route of CORRIDOR_ROUTES) {
+    for (const route of activeCorridorRoutes()) {
       const safeAndClear = route.safe && safeRouteKnown && !safeRouteCompromised;
       const watchedSafeRoute = route.safe && safeRouteCompromised;
       context.save();
@@ -1127,7 +1134,7 @@
       context.restore();
     }
 
-    for (const route of CORRIDOR_ROUTES) {
+    for (const route of activeCorridorRoutes()) {
       const end = route.points[route.points.length - 1];
       context.save();
       context.translate(end.x, end.y);
@@ -1159,7 +1166,7 @@
   }
 
   function drawSentries() {
-    for (const sentry of SENTRIES) {
+    for (const sentry of activeSentries()) {
       const eyeX = sentry.x;
       const eyeY = sentry.y - SENTRY_EYE_OFFSET;
       const facingAngle = sentry.direction > 0 ? 0 : Math.PI;

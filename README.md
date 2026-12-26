@@ -9,6 +9,7 @@ Open `index.html` in a modern browser. No build step or dependencies are require
 ## Menu and controls
 
 - Choose one of the three descent entries, then select **Play**.
+- Level 1 is a single-screen bellows-room introduction with the two-prism periscope, one safe passage, static forge obstacles, and one sentry patrol. It has no active charcoal-draft hazards.
 - Open **Controls** for the in-game keyboard and mouse controls.
 - Move smoothly around the forge with the **Arrow keys** or **W/A/S/D**; move into the upper lane to evade red sentry cones.
 - Click the floor to move toward a destination, or hold and drag to steer. A marker shows the current destination; click/drag on a prism to keep adjusting it.
