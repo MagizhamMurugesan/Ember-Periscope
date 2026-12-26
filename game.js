@@ -6,8 +6,16 @@
   const PLAYER_MIN_X = 58;
   const PLAYER_MAX_X = 1142;
   const PLAYER_GROUND_Y = 548;
+  const PLAYER_MIN_Y = 390;
+  const PLAYER_MAX_Y = 610;
   const PLAYER_SPEED = 245;
-  const MOVEMENT_KEYS = new Set(["ArrowLeft", "KeyA", "ArrowRight", "KeyD"]);
+  const MOVEMENT_KEYS = new Set(["ArrowLeft", "KeyA", "ArrowRight", "KeyD", "ArrowUp", "KeyW", "ArrowDown", "KeyS"]);
+  const SENTRY_EYE_OFFSET = 52;
+  const SENTRY_HALF_ANGLE = 27 * Math.PI / 180;
+  const SENTRIES = [
+    { x: 350, minX: 160, maxX: 390, speed: 54, direction: 1, y: PLAYER_GROUND_Y, range: 135, detecting: false, phase: 0 },
+    { x: 760, minX: 680, maxX: 900, speed: 58, direction: 1, y: PLAYER_GROUND_Y, range: 125, detecting: false, phase: 2 }
+  ];
   const HEARTH_SOURCE = { x: 930, y: 340 };
   const CINDER_RECEIVER = { x: 305, y: 250 };
   const PRISMS = [
@@ -67,6 +75,7 @@
   const prismButtons = [...document.querySelectorAll(".prism-select")];
   const prismAngleOutputs = PRISMS.map((_, index) => document.getElementById(`prism-angle-${index}`));
   const opticStatus = document.getElementById("optic-status");
+  const sentryStatus = document.getElementById("sentry-status");
 
   let pixelRatio = 1;
   let heat = 68;
@@ -80,8 +89,14 @@
   let activePrismDrag = null;
   let beamAligned = false;
   let corridorsRevealed = false;
+  let safeRouteCompromised = false;
+  let safeRouteKnown = false;
+  let playerDetected = false;
+  let sentryBlocked = false;
+  let lastSentryStatus = "";
   const player = {
     x: 700,
+    y: PLAYER_GROUND_Y,
     facing: 1,
     walkPhase: 0,
     isMoving: false
@@ -400,8 +415,16 @@
     const armSwing = isMoving ? Math.sin(player.walkPhase + Math.PI) * 8 : Math.sin(time * .0015) * 1.2;
 
     context.save();
-    context.translate(player.x, PLAYER_GROUND_Y - bob);
-    context.scale(player.facing, 1);
+    const depthScale = .78 + ((player.y - PLAYER_MIN_Y) / (PLAYER_MAX_Y - PLAYER_MIN_Y)) * .22;
+    context.translate(player.x, player.y - bob);
+    context.scale(player.facing * depthScale, depthScale);
+
+    if (playerDetected) {
+      context.fillStyle = `rgba(218, 66, 54, ${.1 + (Math.sin(time * .012) + 1) * .035})`;
+      context.beginPath();
+      context.ellipse(0, -58, 34, 66, 0, 0, Math.PI * 2);
+      context.fill();
+    }
 
     context.fillStyle = "rgba(0, 0, 0, .38)";
     context.beginPath();
@@ -512,16 +535,98 @@
     context.restore();
   }
 
+  function isInsideSentryCone(sentry, x, y) {
+    const forwardDistance = (x - sentry.x) * sentry.direction;
+    if (forwardDistance < 0 || forwardDistance > sentry.range) return false;
+    const verticalDistance = y - (sentry.y - SENTRY_EYE_OFFSET);
+    const coneHalfHeight = Math.tan(SENTRY_HALF_ANGLE) * forwardDistance + 18;
+    return Math.abs(verticalDistance) <= coneHalfHeight;
+  }
+
+  function overlapsSentry(x, y) {
+    return SENTRIES.some((sentry) =>
+      Math.abs(x - sentry.x) < 25 && Math.abs(y - sentry.y) < 29
+    );
+  }
+
+  function updateSentries(delta) {
+    for (const sentry of SENTRIES) {
+      sentry.x += sentry.speed * sentry.direction * delta / 1000;
+      if (sentry.x >= sentry.maxX) {
+        sentry.x = sentry.maxX;
+        sentry.direction = -1;
+      } else if (sentry.x <= sentry.minX) {
+        sentry.x = sentry.minX;
+        sentry.direction = 1;
+      }
+      sentry.phase += delta * .006;
+    }
+  }
+
+  function isSafeRouteWatched() {
+    const route = CORRIDOR_ROUTES.find((candidate) => candidate.safe);
+    for (let segment = 1; segment < route.points.length; segment++) {
+      const start = route.points[segment - 1];
+      const end = route.points[segment];
+      const steps = Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / 28);
+      for (let step = 0; step <= steps; step++) {
+        const ratio = step / steps;
+        const x = start.x + (end.x - start.x) * ratio;
+        const y = start.y + (end.y - start.y) * ratio;
+        if (SENTRIES.some((sentry) => isInsideSentryCone(sentry, x, y))) return true;
+      }
+    }
+    return false;
+  }
+
+  function updateSentryState() {
+    playerDetected = false;
+    for (const sentry of SENTRIES) {
+      sentry.detecting = isInsideSentryCone(sentry, player.x, player.y);
+      playerDetected = playerDetected || sentry.detecting;
+    }
+    safeRouteCompromised = corridorsRevealed && isSafeRouteWatched();
+
+    const message = playerDetected
+      ? "DETECTED · LEAVE THE RED CONE"
+      : sentryBlocked
+        ? "SENTRY BLOCKING YOUR WAY"
+        : safeRouteCompromised
+          ? "SENTRY WATCHING SAFE PASSAGE"
+          : "PATROLS ACTIVE · AVOID RED CONES";
+    if (message !== lastSentryStatus) {
+      lastSentryStatus = message;
+      sentryStatus.textContent = message;
+    }
+    sentryStatus.classList.toggle("is-danger", playerDetected || sentryBlocked);
+    sentryStatus.classList.toggle("is-watching", !playerDetected && !sentryBlocked && safeRouteCompromised);
+    sentryStatus.classList.toggle("is-clear", !playerDetected && !sentryBlocked && !safeRouteCompromised);
+  }
+
   function updatePlayer(delta) {
     const left = heldKeys.has("ArrowLeft") || heldKeys.has("KeyA");
     const right = heldKeys.has("ArrowRight") || heldKeys.has("KeyD");
-    const direction = Number(right) - Number(left);
+    const up = heldKeys.has("ArrowUp") || heldKeys.has("KeyW");
+    const down = heldKeys.has("ArrowDown") || heldKeys.has("KeyS");
+    const directionX = Number(right) - Number(left);
+    const directionY = Number(down) - Number(up);
+    const magnitude = Math.hypot(directionX, directionY) || 1;
     const previousX = player.x;
-    if (direction !== 0) {
-      player.facing = direction;
-      player.x = clamp(player.x + direction * PLAYER_SPEED * delta / 1000, PLAYER_MIN_X, PLAYER_MAX_X);
+    const previousY = player.y;
+    const distance = PLAYER_SPEED * delta / 1000;
+    const nextX = clamp(player.x + directionX / magnitude * distance, PLAYER_MIN_X, PLAYER_MAX_X);
+    const nextY = clamp(player.y + directionY / magnitude * distance, PLAYER_MIN_Y, PLAYER_MAX_Y);
+    sentryBlocked = false;
+    if (overlapsSentry(nextX, nextY)) {
+      sentryBlocked = true;
+      if (!overlapsSentry(nextX, player.y)) player.x = nextX;
+      if (!overlapsSentry(player.x, nextY)) player.y = nextY;
+    } else {
+      player.x = nextX;
+      player.y = nextY;
     }
-    player.isMoving = player.x !== previousX;
+    if (directionX !== 0) player.facing = directionX;
+    player.isMoving = player.x !== previousX || player.y !== previousY;
     if (player.isMoving) player.walkPhase += delta * .012;
     return player.isMoving;
   }
@@ -850,6 +955,8 @@
     if (!corridorsRevealed) return;
 
     for (const route of CORRIDOR_ROUTES) {
+      const safeAndClear = route.safe && safeRouteKnown && !safeRouteCompromised;
+      const watchedSafeRoute = route.safe && safeRouteCompromised;
       context.save();
       context.lineCap = "round";
       context.lineJoin = "round";
@@ -863,19 +970,26 @@
       context.lineWidth = 12;
       context.stroke();
       if (route.safe) {
-        context.shadowColor = "#e9a94f";
-        context.shadowBlur = 13 + Math.sin(time * .004) * 3;
-        context.strokeStyle = "rgba(230, 166, 86, .38)";
-        context.lineWidth = 8;
+        if (safeAndClear) {
+          context.shadowColor = "#e9a94f";
+          context.shadowBlur = 13 + Math.sin(time * .004) * 3;
+          context.strokeStyle = "rgba(230, 166, 86, .38)";
+          context.lineWidth = 8;
+          context.stroke();
+          context.shadowBlur = 3;
+          context.strokeStyle = "#e7b66f";
+          context.lineWidth = 3;
+          context.stroke();
+          context.shadowBlur = 0;
+          context.strokeStyle = "rgba(255, 232, 179, .9)";
+          context.lineWidth = 1;
+        } else {
+          context.setLineDash(watchedSafeRoute ? [8, 7] : [3, 9]);
+          context.strokeStyle = watchedSafeRoute ? "rgba(203, 67, 55, .82)" : "rgba(181, 139, 86, .28)";
+          context.lineWidth = watchedSafeRoute ? 4 : 2;
+        }
         context.stroke();
-        context.shadowBlur = 3;
-        context.strokeStyle = "#e7b66f";
-        context.lineWidth = 3;
-        context.stroke();
-        context.shadowBlur = 0;
-        context.strokeStyle = "rgba(255, 232, 179, .9)";
-        context.lineWidth = 1;
-        context.stroke();
+        context.setLineDash([]);
       } else {
         context.setLineDash([9, 8]);
         context.strokeStyle = "rgba(171, 62, 54, .62)";
@@ -886,8 +1000,9 @@
 
       context.shadowBlur = 0;
       context.font = '8px "DM Mono", monospace';
-      context.fillStyle = route.safe ? "#edc17d" : "#c47768";
-      context.fillText(route.label, route.labelX, route.labelY);
+      context.fillStyle = safeAndClear ? "#edc17d" : watchedSafeRoute ? "#e17b6b" : route.safe ? "#ad997f" : "#c47768";
+      const label = watchedSafeRoute ? "SENTRY WATCH" : safeAndClear ? route.label : route.safe ? "UNVERIFIED" : route.label;
+      context.fillText(label, route.labelX, route.labelY);
       context.restore();
     }
 
@@ -895,7 +1010,7 @@
       const end = route.points[route.points.length - 1];
       context.save();
       context.translate(end.x, end.y);
-      if (route.safe) {
+      if (route.safe && safeRouteKnown && !safeRouteCompromised) {
         context.strokeStyle = "#f4c578";
         context.lineWidth = 2;
         context.beginPath();
@@ -905,25 +1020,139 @@
         context.lineTo(5, -4);
         context.stroke();
       } else {
-        context.strokeStyle = "rgba(218, 91, 77, .74)";
+        context.strokeStyle = route.safe && !safeRouteCompromised ? "rgba(181, 139, 86, .4)" : "rgba(218, 91, 77, .74)";
         context.lineWidth = 2;
         context.beginPath();
-        context.moveTo(-4, -4);
-        context.lineTo(4, 4);
-        context.moveTo(4, -4);
-        context.lineTo(-4, 4);
+        if (route.safe && !safeRouteCompromised) {
+          context.arc(0, 0, 7, 0, Math.PI * 2);
+        } else {
+          context.moveTo(-4, -4);
+          context.lineTo(4, 4);
+          context.moveTo(4, -4);
+          context.lineTo(-4, 4);
+        }
         context.stroke();
       }
       context.restore();
     }
   }
 
-  function setOpticStatus(message, isAligned) {
+  function drawSentries() {
+    for (const sentry of SENTRIES) {
+      const eyeX = sentry.x;
+      const eyeY = sentry.y - SENTRY_EYE_OFFSET;
+      const facingAngle = sentry.direction > 0 ? 0 : Math.PI;
+
+      context.save();
+      context.beginPath();
+      context.moveTo(eyeX, eyeY);
+      context.arc(eyeX, eyeY, sentry.range, facingAngle - SENTRY_HALF_ANGLE, facingAngle + SENTRY_HALF_ANGLE);
+      context.closePath();
+      context.fillStyle = sentry.detecting ? "rgba(224, 52, 43, .2)" : "rgba(180, 51, 45, .085)";
+      context.fill();
+      context.strokeStyle = sentry.detecting ? "rgba(255, 91, 73, .55)" : "rgba(196, 74, 62, .25)";
+      context.lineWidth = 1.5;
+      context.stroke();
+      context.fillStyle = sentry.detecting ? "rgba(255, 76, 62, .25)" : "rgba(193, 72, 60, .12)";
+      context.beginPath();
+      context.arc(eyeX, eyeY, 18, 0, Math.PI * 2);
+      context.fill();
+
+      context.setLineDash([6, 8]);
+      context.strokeStyle = "rgba(207, 87, 72, .46)";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.moveTo(sentry.minX, sentry.y + 3);
+      context.lineTo(sentry.maxX, sentry.y + 3);
+      context.stroke();
+      context.setLineDash([]);
+      for (const endpoint of [sentry.minX, sentry.maxX]) {
+        context.strokeStyle = "rgba(214, 134, 93, .6)";
+        context.beginPath();
+        context.moveTo(endpoint, sentry.y - 5);
+        context.lineTo(endpoint, sentry.y + 8);
+        context.stroke();
+      }
+
+      const arrowX = sentry.x + sentry.direction * 39;
+      const arrowY = sentry.y - 8;
+      context.fillStyle = "#db8870";
+      context.beginPath();
+      context.moveTo(arrowX + sentry.direction * 6, arrowY);
+      context.lineTo(arrowX - sentry.direction * 4, arrowY - 5);
+      context.lineTo(arrowX - sentry.direction * 4, arrowY + 5);
+      context.closePath();
+      context.fill();
+      context.restore();
+
+      const bob = Math.sin(sentry.phase) * 1.4;
+      context.save();
+      context.translate(sentry.x, sentry.y - bob);
+      context.fillStyle = "rgba(0, 0, 0, .45)";
+      context.beginPath();
+      context.ellipse(0, 2, 19, 5, 0, 0, Math.PI * 2);
+      context.fill();
+
+      drawLimb(-6, -17, -8, -3, "#514236", 8, 5);
+      drawLimb(6, -17, 8, -3, "#514236", 8, 5);
+      context.fillStyle = "#211f1d";
+      roundedRect(-13, -5, 12, 6, 2);
+      context.fill();
+      roundedRect(2, -5, 12, 6, 2);
+      context.fill();
+
+      const armor = context.createLinearGradient(-12, -42, 12, -12);
+      armor.addColorStop(0, "#62564a");
+      armor.addColorStop(.55, "#393634");
+      armor.addColorStop(1, "#242827");
+      context.fillStyle = armor;
+      roundedRect(-13, -41, 26, 29, 5);
+      context.fill();
+      context.strokeStyle = "rgba(203, 115, 77, .62)";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(-8, -34);
+      context.lineTo(8, -34);
+      context.moveTo(0, -30);
+      context.lineTo(0, -17);
+      context.stroke();
+
+      context.fillStyle = "#38332d";
+      roundedRect(-15, -60, 30, 22, 5);
+      context.fill();
+      context.fillStyle = "#79705e";
+      roundedRect(-17, -64, 34, 8, 4);
+      context.fill();
+      context.fillStyle = "#292723";
+      roundedRect(-8, -55, 18, 9, 3);
+      context.fill();
+      context.fillStyle = sentry.detecting ? "#ff4439" : "#c94c3e";
+      context.shadowColor = "#f1483a";
+      context.shadowBlur = sentry.detecting ? 13 : 6;
+      context.beginPath();
+      context.arc(sentry.direction * 4, -51, 3.2, 0, Math.PI * 2);
+      context.fill();
+      context.shadowBlur = 0;
+      context.fillStyle = "#b1865e";
+      context.fillRect(-3, -41, 6, 3);
+
+      if (sentry.detecting) {
+        context.fillStyle = "#ff8a70";
+        context.font = 'bold 12px "DM Mono", monospace';
+        context.textAlign = "center";
+        context.fillText("!", 0, -70);
+      }
+      context.restore();
+    }
+  }
+
+  function setOpticStatus(message, isAligned, isRouteSafe) {
     if (beamAligned === isAligned && opticStatus.textContent === message) return;
     beamAligned = isAligned;
     opticStatus.textContent = message;
-    opticStatus.classList.toggle("is-aligned", isAligned);
+    opticStatus.classList.toggle("is-aligned", isRouteSafe);
     opticStatus.classList.toggle("is-blocked", !isAligned);
+    opticStatus.classList.toggle("is-warning", isAligned && !isRouteSafe);
   }
 
   function drawPeriscope(time) {
@@ -934,6 +1163,7 @@
     const guidePaths = [];
     const blockedTargets = [];
     let isAligned = false;
+    let isRouteSafe = false;
     let status = "UPPER PRISM OUT OF LINE";
 
     if (secondHit) {
@@ -946,7 +1176,15 @@
         blocked: !receiverHit
       });
       isAligned = receiverHit !== null;
-        status = isAligned ? "SAFE ROUTE IDENTIFIED" : "LOWER PRISM OUT OF LINE";
+      if (isAligned) {
+        corridorsRevealed = true;
+        safeRouteCompromised = isSafeRouteWatched();
+        isRouteSafe = !safeRouteCompromised;
+        status = isRouteSafe ? "SAFE ROUTE IDENTIFIED" : "SENTRY COVERS SAFE ROUTE";
+        if (isRouteSafe) safeRouteKnown = true;
+      } else {
+        status = "LOWER PRISM OUT OF LINE";
+      }
       if (!isAligned) {
         guidePaths.push({ start: PRISMS[1], end: CINDER_RECEIVER });
         blockedTargets.push(CINDER_RECEIVER);
@@ -961,8 +1199,7 @@
       blockedTargets.push(PRISMS[1]);
     }
 
-    if (isAligned) corridorsRevealed = true;
-    setOpticStatus(status, isAligned);
+    setOpticStatus(status, isAligned, isRouteSafe);
 
     context.save();
     context.lineCap = "round";
@@ -1136,13 +1373,19 @@
     drawWall(time);
     drawFurnace(time);
     drawAmbient(time);
-    if (!gameScreen.hidden) drawHiddenCorridors(time);
+    if (!gameScreen.hidden) {
+      updateSentries(delta);
+      updatePlayer(delta);
+      updateSentryState();
+      drawHiddenCorridors(time);
+    }
     drawBellows(time);
     drawAnvil();
     if (!gameScreen.hidden) {
       drawCorridorRoutes(time);
+      drawSentries();
       drawPeriscope(time);
-      drawPlayer(time, updatePlayer(delta));
+      drawPlayer(time, player.isMoving);
     }
     drawSparks(delta);
     drawEmbers(delta, time);
@@ -1171,9 +1414,11 @@
     setOpticStatus("AIM BOTH PRISMS", false);
     updatePrismControls();
     player.x = 700;
+    player.y = PLAYER_GROUND_Y;
     player.facing = 1;
     player.walkPhase = 0;
     player.isMoving = false;
+    lastSentryStatus = "";
     levelTitle.textContent = level.title;
     levelDescription.textContent = level.description;
     levelDepth.textContent = level.depth;

@@ -252,6 +252,11 @@ button { font: inherit; }
 .optic-status { display: block; margin-top: 5px; color: #b6a58f; font-size: 6px; letter-spacing: .09em; }
 .optic-status.is-aligned { color: #f2bd72; text-shadow: 0 0 10px rgba(239, 148, 65, .65); }
 .optic-status.is-blocked { color: #d7816e; }
+.optic-status.is-warning { color: #e48f65; text-shadow: 0 0 9px rgba(226, 104, 66, .35); }
+.sentry-status { display: block; margin-top: 4px; color: #b58b72; font: 6px var(--mono); letter-spacing: .06em; }
+.sentry-status.is-danger { color: #ed8270; text-shadow: 0 0 9px rgba(222, 77, 63, .3); }
+.sentry-status.is-watching { color: #e2b16d; text-shadow: 0 0 8px rgba(226, 177, 109, .22); }
+.sentry-status.is-clear { color: #aaa194; }
 
 .scene-footer { left: 5.2%; bottom: 5.2%; right: 5.2%; display: flex; justify-content: space-between; color: rgba(226, 214, 194, .68); font-size: clamp(6px, .64vw, 8px); letter-spacing: .11em; pointer-events: none; }
 .coordinate span { color: #d7814c; padding: 0 4px; }
@@ -276,7 +281,7 @@ button { font: inherit; }
 .controls-modal h2 { margin: 13px 0 5px; color: #eee6d9; font: 500 clamp(24px, 3vw, 34px)/1.1 "Playfair Display", Georgia, serif; }
 .modal-intro { margin: 0; color: #b5aa9a; font-size: 12px; }
 .control-list { display: grid; gap: 0; margin: 22px 0; }
-.control-list > div { display: grid; grid-template-columns: 67px 1fr; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid rgba(223, 207, 183, .12); }
+.control-list > div { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid rgba(223, 207, 183, .12); }
 .control-list > div:last-child { border-bottom: 1px solid rgba(223, 207, 183, .12); }
 .control-key { color: #e8a06a; font-size: 8px; letter-spacing: .1em; }
 .control-list > div > span:last-child { color: #d4ccbf; font-size: 11px; line-height: 1.45; }
@@ -327,6 +332,7 @@ button { font: inherit; }
   .prism-select output { font-size: 5px; }
   .prism-hint { margin-top: 4px; font-size: 5px; }
   .optic-status { margin-top: 4px; font-size: 5px; }
+  .sentry-status { margin-top: 3px; font-size: 4px; }
   .game-actions { right: 4%; bottom: 13%; gap: 5px; }
   .bellows-control { gap: 7px; padding: 7px; }
   .bellows-icon { width: 25px; height: 25px; }

@@ -10,9 +10,10 @@ Open `index.html` in a modern browser. No build step or dependencies are require
 
 - Choose one of the three descent entries, then select **Play**.
 - Open **Controls** for the in-game keyboard and mouse controls.
-- Move around the forge with **Left/Right Arrow** or **A/D**.
+- Move around the forge with the **Arrow keys** or **W/A/S/D**; move into the upper lane to evade red sentry cones.
 - Select prism stalks with **1/2** and rotate with **Q/E**, or click and drag a stalk.
-- Direct the hearth beam through both prisms to reveal hidden corridors; lit beams are gold and blocked paths are red and dashed.
+- Watch the sentries' dashed patrol rails, direction markers, and red detection cones. Sentries physically block the player, and the status display warns when you are detected or when a patrol is watching the safe passage.
+- Direct the hearth beam through both prisms to reveal hidden corridors. The safe passage glows gold only when the beam is aligned and no sentry is watching it; blocked beam paths are red and dashed.
 - In the forge, click **Stoke the Fire** or press **Space** to raise the heat.
 - Use **Menu** to return to the title screen.
 
